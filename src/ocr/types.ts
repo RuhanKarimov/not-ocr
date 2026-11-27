@@ -18,9 +18,8 @@ export interface OcrSettings {
   binarize: boolean;
   /** Tek satır sonlarını birleştir, satır sonunda bölünmüş kelimeleri yapıştır */
   mergeLines: boolean;
-  googleApiKey: string;
-  /** Kelime anlamı (Claude Haiku) için; 7. adımda backend'e taşınacak */
-  anthropicApiKey: string;
+  /** Backend adresi; boşsa EXPO_PUBLIC_API_URL / http://localhost:8787. API anahtarları sunucuda. */
+  apiUrl: string;
 }
 
 export const DEFAULT_SETTINGS: OcrSettings = {
@@ -31,8 +30,7 @@ export const DEFAULT_SETTINGS: OcrSettings = {
   enhance: true,
   binarize: false,
   mergeLines: false,
-  googleApiKey: '',
-  anthropicApiKey: '',
+  apiUrl: '',
 };
 
 export interface OcrImage {
@@ -67,10 +65,10 @@ export const DOC_TYPE_LABEL: Record<DocType, string> = {
   mixed: 'Karışık',
 };
 
-/** El yazısı/Karışık seçilmiş ama anahtar yoksa arayüzde gösterilecek uyarı */
-export function docTypeWarning(docType: DocType, s: OcrSettings): string | undefined {
-  if ((docType === 'handwritten' || docType === 'mixed') && !s.googleApiKey.trim())
-    return 'El yazısı için Google Vision API anahtarı gerekli. Anahtar yokken Tesseract kullanılır, sonuç zayıf olabilir.';
+/** El yazısı/Karışık seçilmiş ama sunucuda Google Vision yoksa arayüzde gösterilecek uyarı */
+export function docTypeWarning(docType: DocType, visionAvailable: boolean): string | undefined {
+  if ((docType === 'handwritten' || docType === 'mixed') && !visionAvailable)
+    return 'El yazısı için Google Vision gerekli ama sunucuda kullanılamıyor. Tesseract kullanılır, sonuç zayıf olabilir.';
   return undefined;
 }
 

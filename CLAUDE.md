@@ -7,10 +7,10 @@ Expo SDK 58 (React Native + react-native-web), TypeScript. Expo Router YOK: giri
 Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo.dev/versions/v58.0.0/ belgesine bak.
 
 ## Yapı
-- `src/ocr/index.ts` — `runOcr()` ve `planRoute()`: belge türüne göre motor seçimi (Basılı→local, El yazısı/Karışık→cloud, Otomatik→local, güven < eşik ve anahtar varsa cloud). Yönlendirme mantığı sadece burada, arayüzde değil.
-- `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision REST (`googleVision.ts`).
-- `src/dictionary/define.ts` — kelimeye dokununca anlam: Claude Haiku (`@anthropic-ai/sdk`, `messages.parse` + zod), kelime+cümle önbelleği. `src/components/TappableText.tsx` dokunulabilir metin + anlam kartı.
-- `metro.config.js` — `@anthropic-ai/sdk` CommonJS derlemesinden yüklenir (ESM derlemesi dev modda döngüsel import hatası veriyor); kaldırma.
+- `src/ocr/index.ts` — `runOcr()` ve `planRoute()`: belge türüne göre motor seçimi (Basılı→local, El yazısı/Karışık→cloud, Otomatik→local, güven < eşik ve sunucuda Vision varsa cloud). Yönlendirme mantığı sadece burada, arayüzde değil.
+- `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision, backend üzerinden (`googleVision.ts`).
+- `server/` — Cloudflare Worker (ayrı npm projesi, kendi tsconfig'i): `/api/health`, `/api/vision`, `/api/define`. API anahtarları SADECE burada (`server/.dev.vars`, yayında `wrangler secret`). İstemciye anahtar ya da Anthropic SDK'sı koyma.
+- `src/api/client.ts` backend istemcisi + yetenekler; `src/dictionary/define.ts` kelime anlamı (backend → Claude Haiku) + önbellek; `src/components/TappableText.tsx` dokunulabilir metin + anlam kartı.
 - `src/ocr/image*.ts` ön işleme, `src/ocr/pdf*.ts` PDF (pdf.js CDN), `src/utils/text.ts` cleanText + tokenize, `src/utils/storage.ts` ayarlar.
 
 ## Kurallar
@@ -24,4 +24,5 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 ## Komutlar
 - `npm install` — kurulum
 - `npx expo start --web` — web'de çalıştır (http://localhost:8081)
-- `npx tsc --noEmit` — tip kontrolü
+- `npx tsc --noEmit` — tip kontrolü (uygulama); `cd server && npx tsc --noEmit` (backend)
+- `cd server && npx wrangler dev` — backend'i yerelde çalıştır (http://localhost:8787); `baslat.bat` ikisini birden açar

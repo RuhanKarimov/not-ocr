@@ -1,0 +1,4 @@
+# Bu dosyayi .dev.vars adiyla kopyalayip anahtarlari yazin (.dev.vars git e girmez).
+# Bos birakilan ozellik kapali olur.
+ANTHROPIC_API_KEY=
+GOOGLE_VISION_API_KEY=

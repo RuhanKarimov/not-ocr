@@ -1,0 +1,106 @@
+// Not OCR API (Cloudflare Worker)
+//   GET  /api/health  -> hangi bulut özellikleri açık (anahtar sunucuda tanımlı mı)
+//   POST /api/vision  {image: base64 JPEG, lang} -> {text, confidence}
+//   POST /api/define  {word, sentence}           -> {lemma, part_of_speech, definition, example}
+// Genel amaçlı proxy DEĞİL: sadece bu iki sabit işlemi yapar, girdileri sınırlar.
+import { defineWord } from './define';
+import { HttpError } from './http';
+import { recognizeGoogle, type LangCode } from './vision';
+
+export interface Env {
+  ALLOWED_ORIGINS: string;
+  GOOGLE_VISION_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  RATE_LIMITER?: RateLimit;
+}
+
+const MAX_IMAGE_B64 = 8 * 1024 * 1024; // ~6 MB görsel
+const LANGS: LangCode[] = ['eng', 'tur', 'eng+tur'];
+
+function corsHeaders(req: Request, env: Env): Record<string, string> {
+  const origin = req.headers.get('Origin');
+  const allowed = env.ALLOWED_ORIGINS.split(',').map((s) => s.trim());
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+const json = (data: unknown, status: number, headers: Record<string, string>) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+  });
+
+async function readJson(req: Request, maxBytes: number): Promise<any> {
+  const len = Number(req.headers.get('Content-Length') ?? 0);
+  if (len > maxBytes) throw new HttpError(413, 'İstek çok büyük.');
+  const body = await req.text();
+  if (body.length > maxBytes) throw new HttpError(413, 'İstek çok büyük.');
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new HttpError(400, 'Geçersiz JSON.');
+  }
+}
+
+const str = (v: unknown, name: string, max: number): string => {
+  if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} eksik.`);
+  if (v.length > max) throw new HttpError(400, `${name} çok uzun.`);
+  return v.trim();
+};
+
+async function handle(req: Request, env: Env, path: string): Promise<unknown> {
+  if (path === '/api/health' && req.method === 'GET') {
+    return { vision: !!env.GOOGLE_VISION_API_KEY, define: !!env.ANTHROPIC_API_KEY };
+  }
+  if (req.method !== 'POST') throw new HttpError(404, 'Bulunamadı.');
+
+  // Tarayıcıdan geliyorsa izinli adres olmalı (mobil uygulama Origin göndermez)
+  const origin = req.headers.get('Origin');
+  if (origin && !Object.keys(corsHeaders(req, env)).length) {
+    throw new HttpError(403, 'Bu adresten istek kabul edilmiyor.');
+  }
+  if (env.RATE_LIMITER) {
+    const ip = req.headers.get('CF-Connecting-IP') ?? 'local';
+    const { success } = await env.RATE_LIMITER.limit({ key: ip });
+    if (!success) throw new HttpError(429, 'Çok fazla istek, biraz sonra tekrar dene.');
+  }
+
+  if (path === '/api/define') {
+    if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Kelime anlamı sunucuda yapılandırılmamış.');
+    const body = await readJson(req, 4096);
+    const word = str(body.word, 'word', 64);
+    const sentence = str(body.sentence, 'sentence', 500);
+    return defineWord(word, sentence, env.ANTHROPIC_API_KEY);
+  }
+
+  if (path === '/api/vision') {
+    if (!env.GOOGLE_VISION_API_KEY) throw new HttpError(503, 'Google Vision sunucuda yapılandırılmamış.');
+    const body = await readJson(req, MAX_IMAGE_B64 + 1024);
+    const image = str(body.image, 'image', MAX_IMAGE_B64);
+    const lang: LangCode = LANGS.includes(body.lang) ? body.lang : 'eng';
+    return recognizeGoogle(image, lang, env.GOOGLE_VISION_API_KEY);
+  }
+
+  throw new HttpError(404, 'Bulunamadı.');
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const cors = corsHeaders(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    try {
+      const data = await handle(req, env, new URL(req.url).pathname);
+      return json(data, 200, cors);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status, cors);
+      console.error('Beklenmeyen hata', e);
+      return json({ error: 'Sunucu hatası.' }, 500, cors);
+    }
+  },
+} satisfies ExportedHandler<Env>;

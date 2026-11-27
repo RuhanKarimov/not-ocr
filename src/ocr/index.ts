@@ -1,6 +1,7 @@
 import { getJpegBase64, preprocessForOcr } from './image';
 import { recognizeTesseract } from './tesseract';
 import { recognizeGoogle } from './googleVision';
+import { getCapabilities } from '../api/client';
 import type {
   DocType,
   EngineId,
@@ -24,7 +25,7 @@ async function runCloud(image: OcrImage, s: OcrSettings, onProgress?: ProgressFn
   onProgress?.(0.1, 'Görsel hazırlanıyor');
   const b64 = await getJpegBase64(image);
   onProgress?.(0.4, "Google Vision'a gönderiliyor");
-  const res = await recognizeGoogle(b64, s.googleApiKey, s.lang);
+  const res = await recognizeGoogle(b64, s.lang, s.apiUrl);
   onProgress?.(1, 'Tamam');
   return res;
 }
@@ -34,23 +35,23 @@ export type RoutePlan =
   | { kind: 'fixed'; engine: EngineId; warning?: string }
   | { kind: 'auto'; threshold: number; canFallback: boolean };
 
-export function planRoute(docType: DocType, s: OcrSettings): RoutePlan {
-  const hasKey = !!s.googleApiKey.trim();
+/** cloudAvailable: sunucuda Google Vision tanımlı ve sunucuya ulaşılabiliyor */
+export function planRoute(docType: DocType, s: OcrSettings, cloudAvailable: boolean): RoutePlan {
   if (s.engineOverride !== 'route') return { kind: 'fixed', engine: s.engineOverride };
   switch (docType) {
     case 'printed':
       return { kind: 'fixed', engine: 'local' };
     case 'handwritten':
     case 'mixed':
-      return hasKey
+      return cloudAvailable
         ? { kind: 'fixed', engine: 'cloud' }
         : {
             kind: 'fixed',
             engine: 'local',
-            warning: 'API anahtarı yok: el yazısı Tesseract ile okundu, sonuç zayıf olabilir.',
+            warning: 'Google Vision kullanılamıyor: el yazısı Tesseract ile okundu, sonuç zayıf olabilir.',
           };
     default:
-      return { kind: 'auto', threshold: s.autoThreshold, canFallback: hasKey };
+      return { kind: 'auto', threshold: s.autoThreshold, canFallback: cloudAvailable };
   }
 }
 
@@ -64,7 +65,8 @@ export async function runOcr(
   onProgress?: ProgressFn,
   docType: DocType = settings.docType
 ): Promise<RoutedOcrResult> {
-  const plan = planRoute(docType, settings);
+  const caps = await getCapabilities(settings.apiUrl);
+  const plan = planRoute(docType, settings, caps.vision);
 
   if (plan.kind === 'fixed') {
     const res =
@@ -81,7 +83,7 @@ export async function runOcr(
 
   const low = `Tesseract güveni %${Math.round(conf)}, eşik %${plan.threshold}`;
   if (!plan.canFallback)
-    return { ...local, engine: 'local', warning: `Düşük güven (${low}). API anahtarı olmadığı için Google Vision denenmedi.` };
+    return { ...local, engine: 'local', warning: `Düşük güven (${low}). Google Vision kullanılamadığı için denenmedi.` };
 
   try {
     const cloud = await runCloud(image, settings, (p, st) => onProgress?.(0.7 + p * 0.3, st));

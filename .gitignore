@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Backend (Cloudflare Worker): gizli anahtarlar ve yerel durum
+server/.dev.vars
+server/.wrangler/
+.dev.vars

@@ -16,6 +16,13 @@ import * as Clipboard from 'expo-clipboard';
 import { DEFAULT_SETTINGS, DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
 import type { DocType, EngineId, EngineOverride, LangCode, OcrSettings } from '../ocr';
 import { expandPdf } from '../ocr/pdf';
+import {
+  DEFAULT_API_URL,
+  apiBase,
+  getCapabilities,
+  resetCapabilities,
+  type Capabilities,
+} from '../api/client';
 import { cleanText, sentenceAt } from '../utils/text';
 import { defineWord, getCachedDefinition } from '../dictionary/define';
 import { TappableText, WordPanel, type Lookup } from '../components/TappableText';
@@ -79,9 +86,31 @@ export default function OcrScreen() {
   const patchItem = (id: string, patch: Partial<Item>) =>
     updateItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
 
-  const [settings, setSettings] = useState<OcrSettings>(() =>
-    loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<OcrSettings>(() => {
+    const s: any = loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS);
+    // Eski sürümlerde tarayıcıya kaydedilmiş API anahtarlarını sil (artık sunucuda)
+    if ('googleApiKey' in s || 'anthropicApiKey' in s || 'engine' in s) {
+      delete s.googleApiKey;
+      delete s.anthropicApiKey;
+      delete s.engine;
+      saveJSON(SETTINGS_KEY, s);
+    }
+    return s;
+  });
+
+  // Sunucuda hangi bulut özellikleri açık (adres değişince yeniden sorulur)
+  const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false });
+  useEffect(() => {
+    let alive = true;
+    resetCapabilities();
+    const t = setTimeout(() => {
+      getCapabilities(settings.apiUrl).then((c) => alive && setCaps(c));
+    }, 400);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [settings.apiUrl]);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -108,7 +137,7 @@ export default function OcrScreen() {
       return c && c.itemId === itemId && c.start === start && c.word === word;
     };
     try {
-      const info = await defineWord(word, sentence, settingsRef.current.anthropicApiKey);
+      const info = await defineWord(word, sentence, settingsRef.current.apiUrl);
       if (still()) set({ ...base, status: 'done', info });
     } catch (e: any) {
       if (still()) set({ ...base, status: 'error', error: String(e?.message ?? e) });
@@ -398,8 +427,8 @@ export default function OcrScreen() {
           Basılı → Tesseract · El yazısı/Karışık → Google Vision · Otomatik → önce Tesseract, güven
           düşükse Google Vision
         </Text>
-        {!!docTypeWarning(settings.docType, settings) && (
-          <Text style={styles.warn}>⚠ {docTypeWarning(settings.docType, settings)}</Text>
+        {!!docTypeWarning(settings.docType, caps.vision) && (
+          <Text style={styles.warn}>⚠ {docTypeWarning(settings.docType, caps.vision)}</Text>
         )}
         {settings.docType === 'auto' && (
           <View style={[styles.row, { alignItems: 'center' }]}>
@@ -416,33 +445,10 @@ export default function OcrScreen() {
           </View>
         )}
 
-        <Text style={styles.label}>Google Cloud Vision API anahtarı</Text>
-        <TextInput
-          style={styles.input}
-          value={settings.googleApiKey}
-          onChangeText={(v) => setSetting('googleApiKey', v)}
-          placeholder="AIza... (boş bırakılırsa sadece Tesseract)"
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <Text style={styles.hint}>
-          Anahtar sadece bu tarayıcıda saklanır. Ayda 1000 görsel ücretsiz.
-        </Text>
-
-        <Text style={styles.label}>Anthropic API anahtarı (kelime anlamı için)</Text>
-        <TextInput
-          style={styles.input}
-          value={settings.anthropicApiKey}
-          onChangeText={(v) => setSetting('anthropicApiKey', v)}
-          placeholder="sk-ant-..."
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
-        <Text style={styles.hint}>
-          Metindeki bir kelimeye dokununca anlamı Claude Haiku ile getirilir. Anahtar şimdilik bu
-          tarayıcıda saklanır; uygulamayı başkalarıyla paylaşmadan önce backend'e taşınacak.
+        <Text style={caps.online ? styles.hint : styles.warn}>
+          {caps.online
+            ? `Sunucu: bağlı · Google Vision ${caps.vision ? '✓' : '✗ (anahtar yok)'} · Kelime anlamı ${caps.define ? '✓' : '✗ (anahtar yok)'}`
+            : `⚠ Sunucuya ulaşılamıyor (${apiBase(settings.apiUrl)}). Sadece Tesseract çalışır, kelime anlamı kapalı.`}
         </Text>
 
         <Text style={styles.label}>Metnin dili</Text>
@@ -491,6 +497,15 @@ export default function OcrScreen() {
                 />
               ))}
             </View>
+            <Text style={styles.hint}>Sunucu adresi (boş: {DEFAULT_API_URL})</Text>
+            <TextInput
+              style={styles.input}
+              value={settings.apiUrl}
+              onChangeText={(v) => setSetting('apiUrl', v)}
+              placeholder={DEFAULT_API_URL}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
           </>
         )}
       </View>

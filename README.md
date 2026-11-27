@@ -25,8 +25,8 @@ Ayarlardaki **belge türü** varsayılandır; her görselin kartında ayrıca de
 | Belge türü | Motor |
 |---|---|
 | Basılı | Tesseract |
-| El yazısı / Karışık | Google Vision (anahtar yoksa Tesseract + uyarı) |
-| Otomatik (varsayılan) | Önce Tesseract; güven eşiğin (varsayılan %70) altındaysa ve anahtar varsa Google Vision |
+| El yazısı / Karışık | Google Vision (sunucuda yoksa Tesseract + uyarı) |
+| Otomatik (varsayılan) | Önce Tesseract; güven eşiğin (varsayılan %70) altındaysa ve sunucuda Google Vision varsa ona geçer |
 
 Sonuç kartında kullanılan motor, geçiş yapıldıysa nedeni ve uyarılar görünür. *Gelişmiş* altındaki motor seçimi yönlendirmeyi elle ezer.
 - Çıkan metin düzenlenebilir. Görsel başına kopyalama, toplu kopyalama ve `.txt` indirme var.
@@ -50,7 +50,28 @@ Sonuç kartında kullanılan motor, geçiş yapıldıysa nedeni ve uyarılar gö
 2. "Cloud Vision API"yi etkinleştir.
 3. APIs & Services → Credentials → Create credentials → API key.
 4. Güvenlik için anahtarı sadece "Cloud Vision API" ile sınırla.
-5. Anahtarı uygulamadaki alana yapıştır.
+5. Anahtarı `server/.dev.vars` dosyasına `GOOGLE_VISION_API_KEY=` satırına yaz.
+
+## Backend (server/)
+
+API anahtarları (Google Vision, Anthropic) tarayıcıda değil, **Cloudflare Worker** olarak yazılmış ince bir sunucuda durur. Uygulama sadece bu sunucuyla konuşur.
+
+**Neden Cloudflare Worker?** Proje Expo Router kullanmadığı için Expo API routes yapıyı değiştirmeyi gerektirirdi. Express sunucusu ise ayrıca barındırılıp bakımı yapılmalı. Worker ücretsiz katmanda çalışıyor, sunucu bakımı yok, anahtarlar şifreli "secret" olarak saklanıyor, aynı adres web ve mobil için kullanılıyor.
+
+**Uçlar:** `GET /api/health` (hangi özellik açık), `POST /api/vision` (görsel → metin), `POST /api/define` (kelime + cümle → anlam). Genel amaçlı proxy değil; girdiler boyutla sınırlı, IP başına dakikada 60 istek, tarayıcıdan sadece `ALLOWED_ORIGINS` adreslerine izin var.
+
+**Yerelde:**
+1. `server/.dev.vars` dosyasına anahtarları yaz (şablon: `server/.dev.vars.example`; bu dosya git'e girmez). Boş bırakılan özellik kapalı olur.
+2. `baslat.bat` hem backend'i (http://localhost:8787, ayrı pencere) hem uygulamayı açar. Elle: `cd server && npx wrangler dev`.
+3. Uygulamadaki ayarlarda sunucu durumu görünür (bağlı / hangi özellik açık).
+
+**Yayına almak (Cloudflare hesabı gerekir):**
+1. `cd server`, `npx wrangler login`
+2. `npx wrangler secret put ANTHROPIC_API_KEY` ve `npx wrangler secret put GOOGLE_VISION_API_KEY`
+3. `wrangler.jsonc` içindeki `ALLOWED_ORIGINS`'e web uygulamasının yayın adresini ekle, sonra `npx wrangler deploy`
+4. Uygulamayı `EXPO_PUBLIC_API_URL=<worker adresi>` ile derle (ya da ayarlar → Gelişmiş → Sunucu adresi).
+
+**Bilinen sınır:** CORS sadece tarayıcıları durdurur; kullanıcı girişi olmadığı için adresi bilen biri istek atabilir. IP sınırı ve harcama limiti bunu sınırlar. Uygulama geniş kitleye açılmadan önce kullanıcı doğrulaması (giriş ya da mobilde uygulama doğrulaması) eklenmeli. Anthropic ve Google konsollarında harcama limiti koy.
 
 ## Kod yapısı
 
@@ -63,11 +84,19 @@ src/
     ocr/pdf.ts               mobil yer tutucu
     ocr/tesseract.web.ts     Tesseract.js (web)
     ocr/tesseract.ts         mobil yer tutucu (ileride ML Kit)
-    ocr/googleVision.ts      Google Vision REST (web + mobil)
+    ocr/googleVision.ts      Google Vision (backend üzerinden)
     ocr/image.web.ts         canvas ön işleme (web)
     ocr/image.ts             mobil sürüm
-    utils/text.ts            metin temizleme + tokenize() (kelimeye tıklama için hazır)
+    api/client.ts            backend istemcisi + sunucu yetenekleri (health)
+    dictionary/define.ts     kelime anlamı (backend) + önbellek
+    components/TappableText.tsx  dokunulabilir metin + anlam kartı
+    utils/text.ts            metin temizleme, tokenize(), sentenceAt()
     utils/storage.ts         ayarları saklama
+server/                      Cloudflare Worker (ayrı npm projesi)
+    src/index.ts             uçlar, CORS, IP sınırı, girdi kontrolü
+    src/define.ts            Claude Haiku (@anthropic-ai/sdk)
+    src/vision.ts            Google Vision REST
+    wrangler.jsonc           Worker ayarları
 ```
 
 `.web.ts` ile biten dosyaları Metro web'de, uzantısız olanları mobilde otomatik seçer. Mobil sürüme geçerken sadece `tesseract.ts` ve `image.ts` doldurulacak.
