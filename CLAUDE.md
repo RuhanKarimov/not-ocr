@@ -7,6 +7,8 @@ Expo SDK 58 (React Native + react-native-web), TypeScript. Expo Router YOK: giri
 Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo.dev/versions/v58.0.0/ belgesine bak.
 
 ## Yapı
+- Ekranlar: `App.tsx` route durumu (`src/navigation.ts`) → Library (dersler) → Book (içindekiler) → Page (okuma); Import = `OcrScreen` (hep açık kalır, gizlenir; OCR kuyruğu kaybolmasın).
+- `src/library/model.ts` — Ders → Bölüm → Sayfa; sıra dizilerle tutulur, fonksiyonlar saf. Değişiklik her zaman `useLibrary().update(fn)` ile (kalıcı kayıt + silinen görsellerin temizliği orada). Depo: `db.web.ts` IndexedDB (`kv`: kütüphane JSON, `images`: JPEG Blob), `db.ts` mobil yer tutucu.
 - `src/ocr/index.ts` — `runOcr()` ve `planRoute()`: belge türüne göre motor seçimi (Basılı→local, El yazısı/Karışık→cloud, Otomatik→local, güven < eşik ve sunucuda Vision varsa cloud). Yönlendirme mantığı sadece burada, arayüzde değil.
 - `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision, backend üzerinden (`googleVision.ts`).
 - `server/` — Cloudflare Worker (ayrı npm projesi, kendi tsconfig'i): `/api/health`, `/api/vision`, `/api/define`. API anahtarları SADECE burada (`server/.dev.vars`, yayında `wrangler secret`). İstemciye anahtar ya da Anthropic SDK'sı koyma.

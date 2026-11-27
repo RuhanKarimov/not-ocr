@@ -11,7 +11,19 @@ Ders notu fotoğraflarını metne (string) çeviren uygulama. Expo (React Native
 
 `baslat.bat` dosyasına çift tıkla (ya da `npx expo start --web`), tarayıcıda http://localhost:8081 adresini aç.
 
-## Kullanım
+## Kütüphane: Ders → Bölüm → Sayfa
+
+Notlar kitap gibi düzenlenir:
+- **Ders** (kitap): ör. "Biyoloji 101". Ana ekranda listelenir; adı değiştirilebilir, sırası ▲▼ ile ayarlanır.
+- **Bölüm** (konu başlığı): her ders "Genel" bölümüyle başlar; yeni bölüm eklenebilir, adı değiştirilebilir, sırası ayarlanabilir.
+- **Sayfa**: ders boyunca numaralıdır (s. 1, 2, 3…). Bölüm içinde ▲▼ ile sıralanır, "Taşı…" ile başka bölüme ya da başka derse taşınır.
+- Sayfa eklemek için bölümdeki **"+ Sayfa ekle"**: fotoğraf/PDF eklenir, OCR biter, "N sayfayı kaydet → Ders › Bölüm" ile o bölümün sonuna listedeki sırayla eklenir.
+- **Okuma**: sayfada önceki/sonraki ile kitap gibi gezilir; kelimeye dokununca anlam gelir, asıl fotoğraf gösterilebilir, metin düzenlenebilir.
+- Silme işlemleri onay ister ve geri alınamaz.
+
+Veriler tarayıcıda **IndexedDB**'de saklanır (metin + sıkıştırılmış fotoğraf, sayfa başına ~200-400 KB). Tarayıcı verileri temizlenirse notlar da silinir. Mobilde kalıcı depolama 8. adımda eklenecek.
+
+## Not ekleme ekranı
 
 - **Fotoğraf seç**: birden fazla fotoğraf seçilebilir, sırayla işlenir.
 - **Fotoğraf çek**: telefondan açınca kamerayı kullanır.
@@ -76,9 +88,17 @@ API anahtarları (Google Vision, Anthropic) tarayıcıda değil, **Cloudflare Wo
 ## Kod yapısı
 
 ```
-App.tsx, index.ts            giriş (Expo blank-typescript şablonu)
+App.tsx, index.ts            giriş + basit ekran yönetimi (src/navigation.ts)
 src/
-    screens/OcrScreen.tsx    arayüz + işlem kuyruğu
+    screens/LibraryScreen.tsx  dersler listesi (ana ekran)
+    screens/BookScreen.tsx   ders içindekiler: bölümler + numaralı sayfalar
+    screens/PageScreen.tsx   sayfa okuma (önceki/sonraki, kelime anlamı)
+    screens/OcrScreen.tsx    not ekleme: OCR kuyruğu + derse kaydetme
+    library/model.ts         Ders/Bölüm/Sayfa veri modeli (saf fonksiyonlar)
+    library/LibraryContext.tsx  kütüphane durumu + kalıcı kayıt
+    library/db.web.ts        IndexedDB (web); db.ts mobil yer tutucu
+    components/ui.tsx        ortak butonlar, stiller
+    settings.ts              ayarlar (localStorage)
     ocr/index.ts             runOcr() + planRoute(): belge türüne göre motor yönlendirmesi
     ocr/pdf.web.ts           pdf.js (CDN): metin katmanı / sayfayı görsele çevirme
     ocr/pdf.ts               mobil yer tutucu
@@ -104,3 +124,4 @@ server/                      Cloudflare Worker (ayrı npm projesi)
 ## Sorun giderme
 
 - `expo install` sürüm uyarısı verirse `npx expo install --fix` çalıştır.
+- Kelimeye dokununca "sunucuda yapılandırılmamış" (503) hatası: `server/.dev.vars` backend açıkken değiştirildiyse okunmaz. Backend penceresini kapatıp yeniden aç (ya da `baslat.bat`), sonra sayfayı yenile.

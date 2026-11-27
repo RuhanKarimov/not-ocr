@@ -6,15 +6,20 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
-import { DEFAULT_SETTINGS, DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
+import { DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
 import type { DocType, EngineId, EngineOverride, LangCode, OcrSettings } from '../ocr';
+import { Btn, Chip, Toggle } from '../components/ui';
+import { useWordLookup } from '../dictionary/useWordLookup';
+import { useLibrary } from '../library/LibraryContext';
+import { addBook } from '../library/model';
+import type { Navigate } from '../navigation';
+import { loadSettings, saveSettings } from '../settings';
 import { expandPdf } from '../ocr/pdf';
 import {
   DEFAULT_API_URL,
@@ -23,10 +28,8 @@ import {
   resetCapabilities,
   type Capabilities,
 } from '../api/client';
-import { cleanText, sentenceAt } from '../utils/text';
-import { defineWord, getCachedDefinition } from '../dictionary/define';
-import { TappableText, WordPanel, type Lookup } from '../components/TappableText';
-import { loadJSON, saveJSON } from '../utils/storage';
+import { cleanText } from '../utils/text';
+import { TappableText, WordPanel } from '../components/TappableText';
 
 type Status = 'bekliyor' | 'isleniyor' | 'tamam' | 'hata';
 
@@ -59,7 +62,6 @@ type NewImage = { uri: string; base64?: string; name: string; text?: string };
 
 const DOC_TYPES: DocType[] = ['auto', 'printed', 'handwritten', 'mixed'];
 
-const SETTINGS_KEY = 'notocr.settings';
 const IS_WEB = Platform.OS === 'web';
 
 const STATUS_LABEL: Record<Status, string> = {
@@ -72,7 +74,14 @@ const STATUS_LABEL: Record<Status, string> = {
 let idCounter = 0;
 const newId = () => `${Date.now()}_${idCounter++}`;
 
-export default function OcrScreen() {
+/** target: kaydedilecek ders/bölüm önseçimi (bölümün "+ Sayfa ekle" butonundan gelir) */
+export default function OcrScreen(props: {
+  target: { bookId?: string; sectionId?: string };
+  nav: Navigate;
+  /** ekran görünür mü (gizliyken de açık kalır, kuyruk sürsün diye) */
+  active: boolean;
+}) {
+  const { lib, update: updateLib, savePages } = useLibrary();
   // --- durum: items ref'te tutulur (asenkron kuyruk her zaman güncel listeyi görsün diye) ---
   const itemsRef = useRef<Item[]>([]);
   const [, setTick] = useState(0);
@@ -86,17 +95,7 @@ export default function OcrScreen() {
   const patchItem = (id: string, patch: Partial<Item>) =>
     updateItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
 
-  const [settings, setSettings] = useState<OcrSettings>(() => {
-    const s: any = loadJSON(SETTINGS_KEY, DEFAULT_SETTINGS);
-    // Eski sürümlerde tarayıcıya kaydedilmiş API anahtarlarını sil (artık sunucuda)
-    if ('googleApiKey' in s || 'anthropicApiKey' in s || 'engine' in s) {
-      delete s.googleApiKey;
-      delete s.anthropicApiKey;
-      delete s.engine;
-      saveJSON(SETTINGS_KEY, s);
-    }
-    return s;
-  });
+  const [settings, setSettings] = useState<OcrSettings>(loadSettings);
 
   // Sunucuda hangi bulut özellikleri açık (adres değişince yeniden sorulur)
   const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false });
@@ -118,41 +117,29 @@ export default function OcrScreen() {
   const busyRef = useRef(false);
   const [message, setMessage] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [lookup, setLookup] = useState<Lookup | null>(null);
-  const lookupRef = useRef<Lookup | null>(null);
+  const { lookup, lookupWord, closeLookup } = useWordLookup();
 
-  // --- Kelimeye dokununca anlam (önbellekte varsa istek atılmaz) ---
-  const lookupWord = async (itemId: string, text: string, word: string, start: number) => {
-    const sentence = sentenceAt(text, start);
-    const cached = getCachedDefinition(word, sentence);
-    const base = { itemId, word, start, sentence };
-    const set = (l: Lookup) => {
-      lookupRef.current = l;
-      setLookup(l);
-    };
-    if (cached) return set({ ...base, status: 'done', info: cached });
-    set({ ...base, status: 'loading' });
-    const still = () => {
-      const c = lookupRef.current;
-      return c && c.itemId === itemId && c.start === start && c.word === word;
-    };
-    try {
-      const info = await defineWord(word, sentence, settingsRef.current.apiUrl);
-      if (still()) set({ ...base, status: 'done', info });
-    } catch (e: any) {
-      if (still()) set({ ...base, status: 'error', error: String(e?.message ?? e) });
+  // --- Kaydedilecek ders / bölüm (önseçim: hedef, yoksa ilk ders) ---
+  const [saveBookId, setSaveBookId] = useState<string | undefined>(props.target.bookId);
+  const [saveSectionId, setSaveSectionId] = useState<string | undefined>(props.target.sectionId);
+  const [newBookTitle, setNewBookTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    // bir bölümün "+ Sayfa ekle" butonuyla gelindiyse hedefi ona çevir
+    if (props.target.bookId) {
+      setSaveBookId(props.target.bookId);
+      setSaveSectionId(props.target.sectionId);
     }
-  };
-  const closeLookup = () => {
-    lookupRef.current = null;
-    setLookup(null);
-  };
+  }, [props.target.bookId, props.target.sectionId]);
+  const saveBook = lib.books.find((b) => b.id === saveBookId) ?? lib.books[0];
+  const saveSection =
+    saveBook?.sections.find((s) => s.id === saveSectionId) ?? saveBook?.sections[0];
 
   const setSetting = <K extends keyof OcrSettings>(key: K, value: OcrSettings[K]) => {
     const next = { ...settingsRef.current, [key]: value };
     settingsRef.current = next;
     setSettings(next);
-    saveJSON(SETTINGS_KEY, next);
+    saveSettings(next);
     if (key === 'mergeLines') {
       // elle düzenlenmemiş metinleri yeni ayara göre yeniden temizle (OCR tekrar çalışmaz)
       updateItems((prev) =>
@@ -276,19 +263,27 @@ export default function OcrScreen() {
     input.click();
   };
 
-  // --- Web: Ctrl+V ile yapıştırma ve sürükle-bırak ---
+  // --- Web: Ctrl+V ile yapıştırma ve sürükle-bırak (başka ekrandaysa "Not ekle"ye geçer) ---
+  const activeRef = useRef(props.active);
+  activeRef.current = props.active;
+  const navRef = useRef(props.nav);
+  navRef.current = props.nav;
   useEffect(() => {
     if (!IS_WEB) return;
+    const take = (files: FileList | null | undefined) => {
+      if (!activeRef.current) navRef.current({ name: 'import' });
+      addFiles(files);
+    };
     const onPaste = (e: ClipboardEvent) => {
       if (e.clipboardData?.files.length) {
         e.preventDefault();
-        addFiles(e.clipboardData.files);
+        take(e.clipboardData.files);
       }
     };
     const onDragOver = (e: DragEvent) => e.preventDefault();
     const onDrop = (e: DragEvent) => {
       e.preventDefault();
-      addFiles(e.dataTransfer?.files);
+      take(e.dataTransfer?.files);
     };
     window.addEventListener('paste', onPaste);
     window.addEventListener('dragover', onDragOver);
@@ -404,11 +399,46 @@ export default function OcrScreen() {
 
   const doneCount = items.filter((i) => i.status === 'tamam').length;
 
+  // --- Kütüphaneye kaydet: tamamlanan sayfalar listedeki sırayla seçili bölümün sonuna ---
+  const saveToLibrary = async () => {
+    if (!saveBook || !saveSection || saving) return;
+    const done = itemsRef.current.filter((i) => i.status === 'tamam');
+    if (!done.length) return;
+    setSaving(true);
+    try {
+      await savePages(
+        saveBook.id,
+        saveSection.id,
+        done.map((i) => ({
+          uri: i.uri || undefined,
+          text: i.text,
+          rawText: i.rawText,
+          sourceName: i.name,
+          engine: i.fromPdfText ? 'PDF metni' : i.engine ? ENGINE_LABEL[i.engine] : undefined,
+          confidence: i.confidence,
+        }))
+      );
+      const savedIds = new Set(done.map((i) => i.id));
+      if (lookup && savedIds.has(lookup.itemId)) closeLookup();
+      updateItems((prev) => prev.filter((i) => !savedIds.has(i.id)));
+      props.nav({ name: 'book', bookId: saveBook.id });
+    } catch (e: any) {
+      setMessage('Kaydedilemedi: ' + String(e?.message ?? e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <View style={styles.root}>
     <ScrollView style={styles.root} contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Not OCR</Text>
-      <Text style={styles.subtitle}>Fotoğraftaki yazıyı metne çevir</Text>
+      <Pressable onPress={() => props.nav({ name: 'library' })}>
+        <Text style={{ color: '#1a73e8', fontWeight: '600' }}>‹ Dersler</Text>
+      </Pressable>
+      <Text style={styles.title}>Not ekle</Text>
+      <Text style={styles.subtitle}>
+        Fotoğraf ya da PDF'i metne çevir, sonra bir dersin bölümüne kaydet
+      </Text>
 
       {/* Ayarlar */}
       <View style={styles.card}>
@@ -649,6 +679,79 @@ export default function OcrScreen() {
           <Btn small label=".txt indir" onPress={downloadTxt} />
         </View>
       )}
+
+      {/* Kütüphaneye kaydet */}
+      {doneCount > 0 && (
+        <View style={[styles.card, { borderColor: '#1a73e8' }]}>
+          <Text style={styles.label}>📚 Derse kaydet</Text>
+          {lib.books.length === 0 ? (
+            <>
+              <Text style={styles.hint}>Henüz ders yok, önce bir ders oluştur:</Text>
+              <View style={[styles.row, { alignItems: 'center' }]}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  value={newBookTitle}
+                  onChangeText={setNewBookTitle}
+                  placeholder="ör. Biyoloji 101"
+                />
+                <Btn
+                  label="+ Ders"
+                  onPress={() => {
+                    if (!newBookTitle.trim()) return;
+                    updateLib((l) => {
+                      const [next, id] = addBook(l, newBookTitle);
+                      setSaveBookId(id);
+                      return next;
+                    });
+                    setNewBookTitle('');
+                  }}
+                />
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.hint}>Ders</Text>
+              <View style={styles.row}>
+                {lib.books.map((b) => (
+                  <Chip
+                    key={b.id}
+                    small
+                    label={b.title}
+                    active={b.id === saveBook?.id}
+                    onPress={() => {
+                      setSaveBookId(b.id);
+                      setSaveSectionId(undefined);
+                    }}
+                  />
+                ))}
+              </View>
+              <Text style={styles.hint}>Bölüm (yeni bölümü dersin içindekiler ekranından ekleyebilirsin)</Text>
+              <View style={styles.row}>
+                {saveBook?.sections.map((s) => (
+                  <Chip
+                    key={s.id}
+                    small
+                    label={s.title}
+                    active={s.id === saveSection?.id}
+                    onPress={() => setSaveSectionId(s.id)}
+                  />
+                ))}
+              </View>
+              <Btn
+                primary
+                disabled={saving || busy}
+                label={
+                  saving
+                    ? 'Kaydediliyor…'
+                    : `${doneCount} sayfayı kaydet → ${saveBook?.title} › ${saveSection?.title}`
+                }
+                onPress={saveToLibrary}
+              />
+              {busy && <Text style={styles.hint}>Tüm görseller bitince kaydedebilirsin.</Text>}
+            </>
+          )}
+        </View>
+      )}
       {/* alttaki sabit anlam kartı içeriği örtmesin */}
       {lookup && <View style={{ height: 180 }} />}
     </ScrollView>
@@ -666,43 +769,6 @@ export default function OcrScreen() {
         />
       </View>
     )}
-    </View>
-  );
-}
-
-// --- küçük bileşenler ---
-function Btn(props: { label: string; onPress: () => void; primary?: boolean; small?: boolean }) {
-  return (
-    <Pressable
-      onPress={props.onPress}
-      style={({ pressed }) => [
-        styles.btn,
-        props.primary && styles.btnPrimary,
-        props.small && styles.btnSmall,
-        pressed && { opacity: 0.7 },
-      ]}
-    >
-      <Text style={[styles.btnText, props.primary && { color: '#fff' }]}>{props.label}</Text>
-    </Pressable>
-  );
-}
-
-function Chip(props: { label: string; active: boolean; onPress: () => void; small?: boolean }) {
-  return (
-    <Pressable
-      onPress={props.onPress}
-      style={[styles.chip, props.small && styles.chipSmall, props.active && styles.chipActive]}
-    >
-      <Text style={[styles.chipText, props.active && { color: '#fff' }]}>{props.label}</Text>
-    </Pressable>
-  );
-}
-
-function Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={[styles.row, { alignItems: 'center', marginTop: 8 }]}>
-      <Switch value={props.value} onValueChange={props.onChange} />
-      <Text style={{ flex: 1 }}>{props.label}</Text>
     </View>
   );
 }
