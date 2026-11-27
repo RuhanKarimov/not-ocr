@@ -9,6 +9,8 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 ## Yapı
 - `src/ocr/index.ts` — `runOcr()` ve `planRoute()`: belge türüne göre motor seçimi (Basılı→local, El yazısı/Karışık→cloud, Otomatik→local, güven < eşik ve anahtar varsa cloud). Yönlendirme mantığı sadece burada, arayüzde değil.
 - `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision REST (`googleVision.ts`).
+- `src/dictionary/define.ts` — kelimeye dokununca anlam: Claude Haiku (`@anthropic-ai/sdk`, `messages.parse` + zod), kelime+cümle önbelleği. `src/components/TappableText.tsx` dokunulabilir metin + anlam kartı.
+- `metro.config.js` — `@anthropic-ai/sdk` CommonJS derlemesinden yüklenir (ESM derlemesi dev modda döngüsel import hatası veriyor); kaldırma.
 - `src/ocr/image*.ts` ön işleme, `src/ocr/pdf*.ts` PDF (pdf.js CDN), `src/utils/text.ts` cleanText + tokenize, `src/utils/storage.ts` ayarlar.
 
 ## Kurallar

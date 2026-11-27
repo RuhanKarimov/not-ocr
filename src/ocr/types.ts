@@ -19,6 +19,8 @@ export interface OcrSettings {
   /** Tek satır sonlarını birleştir, satır sonunda bölünmüş kelimeleri yapıştır */
   mergeLines: boolean;
   googleApiKey: string;
+  /** Kelime anlamı (Claude Haiku) için; 7. adımda backend'e taşınacak */
+  anthropicApiKey: string;
 }
 
 export const DEFAULT_SETTINGS: OcrSettings = {
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: OcrSettings = {
   binarize: false,
   mergeLines: false,
   googleApiKey: '',
+  anthropicApiKey: '',
 };
 
 export interface OcrImage {

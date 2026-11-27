@@ -16,7 +16,9 @@ import * as Clipboard from 'expo-clipboard';
 import { DEFAULT_SETTINGS, DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
 import type { DocType, EngineId, EngineOverride, LangCode, OcrSettings } from '../ocr';
 import { expandPdf } from '../ocr/pdf';
-import { cleanText } from '../utils/text';
+import { cleanText, sentenceAt } from '../utils/text';
+import { defineWord, getCachedDefinition } from '../dictionary/define';
+import { TappableText, WordPanel, type Lookup } from '../components/TappableText';
 import { loadJSON, saveJSON } from '../utils/storage';
 
 type Status = 'bekliyor' | 'isleniyor' | 'tamam' | 'hata';
@@ -42,6 +44,8 @@ interface Item {
   warning?: string;
   /** PDF metin katmanından geldi (OCR yok) */
   fromPdfText?: boolean;
+  /** true: metin kutusunda düzenleme; false/undefined: kelimeye dokunma (okuma) modu */
+  editing?: boolean;
 }
 
 type NewImage = { uri: string; base64?: string; name: string; text?: string };
@@ -85,6 +89,35 @@ export default function OcrScreen() {
   const busyRef = useRef(false);
   const [message, setMessage] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [lookup, setLookup] = useState<Lookup | null>(null);
+  const lookupRef = useRef<Lookup | null>(null);
+
+  // --- Kelimeye dokununca anlam (önbellekte varsa istek atılmaz) ---
+  const lookupWord = async (itemId: string, text: string, word: string, start: number) => {
+    const sentence = sentenceAt(text, start);
+    const cached = getCachedDefinition(word, sentence);
+    const base = { itemId, word, start, sentence };
+    const set = (l: Lookup) => {
+      lookupRef.current = l;
+      setLookup(l);
+    };
+    if (cached) return set({ ...base, status: 'done', info: cached });
+    set({ ...base, status: 'loading' });
+    const still = () => {
+      const c = lookupRef.current;
+      return c && c.itemId === itemId && c.start === start && c.word === word;
+    };
+    try {
+      const info = await defineWord(word, sentence, settingsRef.current.anthropicApiKey);
+      if (still()) set({ ...base, status: 'done', info });
+    } catch (e: any) {
+      if (still()) set({ ...base, status: 'error', error: String(e?.message ?? e) });
+    }
+  };
+  const closeLookup = () => {
+    lookupRef.current = null;
+    setLookup(null);
+  };
 
   const setSetting = <K extends keyof OcrSettings>(key: K, value: OcrSettings[K]) => {
     const next = { ...settingsRef.current, [key]: value };
@@ -343,6 +376,7 @@ export default function OcrScreen() {
   const doneCount = items.filter((i) => i.status === 'tamam').length;
 
   return (
+    <View style={styles.root}>
     <ScrollView style={styles.root} contentContainerStyle={styles.container}>
       <Text style={styles.title}>Not OCR</Text>
       <Text style={styles.subtitle}>Fotoğraftaki yazıyı metne çevir</Text>
@@ -394,6 +428,21 @@ export default function OcrScreen() {
         />
         <Text style={styles.hint}>
           Anahtar sadece bu tarayıcıda saklanır. Ayda 1000 görsel ücretsiz.
+        </Text>
+
+        <Text style={styles.label}>Anthropic API anahtarı (kelime anlamı için)</Text>
+        <TextInput
+          style={styles.input}
+          value={settings.anthropicApiKey}
+          onChangeText={(v) => setSetting('anthropicApiKey', v)}
+          placeholder="sk-ant-..."
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <Text style={styles.hint}>
+          Metindeki bir kelimeye dokununca anlamı Claude Haiku ile getirilir. Anahtar şimdilik bu
+          tarayıcıda saklanır; uygulamayı başkalarıyla paylaşmadan önce backend'e taşınacak.
         </Text>
 
         <Text style={styles.label}>Metnin dili</Text>
@@ -525,6 +574,16 @@ export default function OcrScreen() {
               {it.status === 'hata' && <Text style={styles.error}>{it.error}</Text>}
               <View style={styles.row}>
                 {it.status === 'tamam' && <Btn small label="Kopyala" onPress={() => copy(it.text)} />}
+                {it.status === 'tamam' && !!it.text && (
+                  <Btn
+                    small
+                    label={it.editing ? '📖 Okuma modu' : '✏️ Düzenle'}
+                    onPress={() => {
+                      if (lookup?.itemId === it.id) closeLookup();
+                      patchItem(it.id, { editing: !it.editing });
+                    }}
+                  />
+                )}
                 {it.status !== 'isleniyor' && !it.fromPdfText && (
                   <Btn small label="Yeniden işle" onPress={() => rerun(it.id)} />
                 )}
@@ -536,12 +595,24 @@ export default function OcrScreen() {
           </View>
           {it.status === 'tamam' &&
             (it.text ? (
-              <TextInput
-                style={styles.textArea}
-                multiline
-                value={it.text}
-                onChangeText={(v) => patchItem(it.id, { text: v, edited: true })}
-              />
+              it.editing ? (
+                <TextInput
+                  style={styles.textArea}
+                  multiline
+                  value={it.text}
+                  onChangeText={(v) => patchItem(it.id, { text: v, edited: true })}
+                />
+              ) : (
+                <>
+                  <View style={styles.readBox}>
+                    <TappableText
+                      text={it.text}
+                      selectedStart={lookup?.itemId === it.id ? lookup.start : undefined}
+                      onWord={(w, start) => lookupWord(it.id, it.text, w, start)}
+                    />
+                  </View>
+                </>
+              )
             ) : (
               <Text style={styles.hint}>Metin bulunamadı.</Text>
             ))}
@@ -563,7 +634,24 @@ export default function OcrScreen() {
           <Btn small label=".txt indir" onPress={downloadTxt} />
         </View>
       )}
+      {/* alttaki sabit anlam kartı içeriği örtmesin */}
+      {lookup && <View style={{ height: 180 }} />}
     </ScrollView>
+
+    {/* Anlam kartı: ekranın altında sabit, uzun metinde de görünür */}
+    {lookup && (
+      <View style={styles.sheet}>
+        <WordPanel
+          lookup={lookup}
+          onClose={closeLookup}
+          onRetry={() => {
+            const it = itemsRef.current.find((x) => x.id === lookup.itemId);
+            if (it) lookupWord(it.id, it.text, lookup.word, lookup.start);
+          }}
+        />
+      </View>
+    )}
+    </View>
   );
 }
 
@@ -657,6 +745,23 @@ const styles = StyleSheet.create({
   st_isleniyor: { color: '#1a73e8' },
   st_tamam: { color: '#26a269' },
   st_hata: { color: '#c01c28' },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    padding: 12,
+    width: '100%',
+    maxWidth: 900,
+    alignSelf: 'center',
+  },
+  readBox: {
+    borderWidth: 1,
+    borderColor: '#eee',
+    borderRadius: 6,
+    padding: 10,
+    backgroundColor: '#fcfcfc',
+  },
   textArea: {
     borderWidth: 1,
     borderColor: '#ddd',
