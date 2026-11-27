@@ -8,6 +8,7 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 
 ## Yapı
 - Ekranlar: `App.tsx` route durumu (`src/navigation.ts`) → Library (dersler) → Book (içindekiler) → Page (okuma); Import = `OcrScreen` (hep açık kalır, gizlenir; OCR kuyruğu kaybolmasın).
+- `src/vocab/model.ts` — kişisel sözlük: kelime (lemma) → anlamlar → bağlam cümleleri. Okurken eşleşme `forms` (görülen hâller) ile. `/api/define` sözlükteki tanımları `known` olarak alır, `same_as` (1..n, 0=yeni anlam) döner. Değişiklik `useVocab().update(fn)` ile.
 - `src/library/model.ts` — Ders → Bölüm → Sayfa; sıra dizilerle tutulur, fonksiyonlar saf. Değişiklik her zaman `useLibrary().update(fn)` ile (kalıcı kayıt + silinen görsellerin temizliği orada). Depo: `db.web.ts` IndexedDB (`kv`: kütüphane JSON, `images`: JPEG Blob), `db.ts` mobil yer tutucu.
 - `src/ocr/index.ts` — `runOcr()` ve `planRoute()`: belge türüne göre motor seçimi (Basılı→local, El yazısı/Karışık→cloud, Otomatik→local, güven < eşik ve sunucuda Vision varsa cloud). Yönlendirme mantığı sadece burada, arayüzde değil.
 - `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision, backend üzerinden (`googleVision.ts`).

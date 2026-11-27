@@ -23,6 +23,18 @@ Notlar kitap gibi düzenlenir:
 
 Veriler tarayıcıda **IndexedDB**'de saklanır (metin + sıkıştırılmış fotoğraf, sayfa başına ~200-400 KB). Tarayıcı verileri temizlenirse notlar da silinir. Mobilde kalıcı depolama 8. adımda eklenecek.
 
+## Sözlüğüm (kişisel kelime listesi)
+
+Okurken bir kelimeye dokununca anlam kartında sözlük durumu ve uygun işlem görünür:
+- **Sözlükte yok** → "＋ Sözlüğe ekle".
+- **Sözlükte var, bu cümlede aynı anlam** → "Bu anlam sözlüğünde var (2. anlam)" + "＋ Bu cümleyi örnek olarak ekle".
+- **Sözlükte var ama bu cümlede farklı anlam** (ör. *bank*: banka / nehir kıyısı) → "＋ Yeni anlam olarak ekle".
+- **Bu cümle zaten kayıtlı** → istek atılmadan kayıtlı anlam gösterilir.
+
+Aynı anlam mı farklı mı kararını sunucu verir: kayıtlı tanımlar isteğe eklenir, Claude bu cümledeki anlamın hangisi olduğunu (`same_as`) söyler.
+
+Sözlükte "öğreniyorum" durumundaki kelimeler okurken **altı noktalı çizgiyle** işaretlenir; "✓ Öğrendim" denince işaret kalkar (yeni bir anlam eklenirse tekrar "öğreniyorum"a döner). Sözlüğüm ekranında filtre (öğreniyorum / öğrendim / tümü), arama, sıralama; her anlamın altında notlarda görüldüğü cümleler ve o sayfaya bağlantı var.
+
 ## Not ekleme ekranı
 
 - **Fotoğraf seç**: birden fazla fotoğraf seçilebilir, sırayla işlenir.
@@ -70,7 +82,7 @@ API anahtarları (Google Vision, Anthropic) tarayıcıda değil, **Cloudflare Wo
 
 **Neden Cloudflare Worker?** Proje Expo Router kullanmadığı için Expo API routes yapıyı değiştirmeyi gerektirirdi. Express sunucusu ise ayrıca barındırılıp bakımı yapılmalı. Worker ücretsiz katmanda çalışıyor, sunucu bakımı yok, anahtarlar şifreli "secret" olarak saklanıyor, aynı adres web ve mobil için kullanılıyor.
 
-**Uçlar:** `GET /api/health` (hangi özellik açık), `POST /api/vision` (görsel → metin), `POST /api/define` (kelime + cümle → anlam). Genel amaçlı proxy değil; girdiler boyutla sınırlı, IP başına dakikada 60 istek, tarayıcıdan sadece `ALLOWED_ORIGINS` adreslerine izin var.
+**Uçlar:** `GET /api/health` (hangi özellik açık), `POST /api/vision` (görsel → metin), `POST /api/define` (kelime + cümle + sözlükteki anlamlar → anlam + hangi kayıtlı anlamla aynı). Genel amaçlı proxy değil; girdiler boyutla sınırlı, IP başına dakikada 60 istek, tarayıcıdan sadece `ALLOWED_ORIGINS` adreslerine izin var.
 
 **Yerelde:**
 1. `server/.dev.vars` dosyasına anahtarları yaz (şablon: `server/.dev.vars.example`; bu dosya git'e girmez). Boş bırakılan özellik kapalı olur.
@@ -94,6 +106,9 @@ src/
     screens/BookScreen.tsx   ders içindekiler: bölümler + numaralı sayfalar
     screens/PageScreen.tsx   sayfa okuma (önceki/sonraki, kelime anlamı)
     screens/OcrScreen.tsx    not ekleme: OCR kuyruğu + derse kaydetme
+    screens/VocabScreen.tsx  Sözlüğüm
+    vocab/model.ts           sözlük: kelime → anlamlar → bağlam cümleleri (saf fonksiyonlar)
+    vocab/VocabContext.tsx   sözlük durumu + kalıcı kayıt (IndexedDB 'vocab')
     library/model.ts         Ders/Bölüm/Sayfa veri modeli (saf fonksiyonlar)
     library/LibraryContext.tsx  kütüphane durumu + kalıcı kayıt
     library/db.web.ts        IndexedDB (web); db.ts mobil yer tutucu

@@ -130,6 +130,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
             lookup={lookup}
             onClose={closeLookup}
             onRetry={() => lookupWord(pageId, page.text, lookup.word, lookup.start)}
+            pageId={pageId}
           />
         </View>
       )}

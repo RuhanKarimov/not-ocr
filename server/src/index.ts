@@ -1,7 +1,8 @@
 // Not OCR API (Cloudflare Worker)
 //   GET  /api/health  -> hangi bulut özellikleri açık (anahtar sunucuda tanımlı mı)
 //   POST /api/vision  {image: base64 JPEG, lang} -> {text, confidence}
-//   POST /api/define  {word, sentence}           -> {lemma, part_of_speech, definition, example}
+//   POST /api/define  {word, sentence, known?}   -> {lemma, part_of_speech, definition, example, same_as}
+//                     known: sözlükte kayıtlı anlamlar; same_as hangisiyle aynı (1..n) ya da 0 (yeni)
 // Genel amaçlı proxy DEĞİL: sadece bu iki sabit işlemi yapar, girdileri sınırlar.
 import { defineWord } from './define';
 import { HttpError } from './http';
@@ -73,10 +74,17 @@ async function handle(req: Request, env: Env, path: string): Promise<unknown> {
 
   if (path === '/api/define') {
     if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Kelime anlamı sunucuda yapılandırılmamış.');
-    const body = await readJson(req, 4096);
+    const body = await readJson(req, 8192);
     const word = str(body.word, 'word', 64);
     const sentence = str(body.sentence, 'sentence', 500);
-    return defineWord(word, sentence, env.ANTHROPIC_API_KEY);
+    // sözlükte kayıtlı anlamlar (en fazla 8, her biri kısa): yeni anlam mı, aynısı mı?
+    const known: string[] = Array.isArray(body.known)
+      ? body.known
+          .filter((d: unknown): d is string => typeof d === 'string' && !!d.trim())
+          .slice(0, 8)
+          .map((d: string) => d.trim().slice(0, 300))
+      : [];
+    return defineWord(word, sentence, known, env.ANTHROPIC_API_KEY);
   }
 
   if (path === '/api/vision') {

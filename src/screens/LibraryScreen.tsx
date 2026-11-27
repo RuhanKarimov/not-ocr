@@ -6,9 +6,12 @@ import { useLibrary } from '../library/LibraryContext';
 import { addBook, bookPageCount, deleteBook, moveBook, renameBook } from '../library/model';
 import type { Navigate } from '../navigation';
 import { confirmAsync } from '../utils/confirm';
+import { useVocab } from '../vocab/VocabContext';
 
 export default function LibraryScreen({ nav }: { nav: Navigate }) {
   const { lib, ready, saveError, update } = useLibrary();
+  const { vocab } = useVocab();
+  const learningCount = Object.values(vocab.entries).filter((e) => e.status === 'learning').length;
   const [newTitle, setNewTitle] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
@@ -27,6 +30,7 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
 
       <View style={ui.row}>
         <Btn primary label="📷 Not ekle (fotoğraf / PDF)" onPress={() => nav({ name: 'import' })} />
+        <Btn label={`📖 Sözlüğüm (${learningCount})`} onPress={() => nav({ name: 'vocab' })} />
       </View>
 
       {!ready ? (

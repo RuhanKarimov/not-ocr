@@ -7,6 +7,8 @@ import BookScreen from './src/screens/BookScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
 import OcrScreen from './src/screens/OcrScreen';
 import PageScreen from './src/screens/PageScreen';
+import VocabScreen from './src/screens/VocabScreen';
+import { VocabProvider } from './src/vocab/VocabContext';
 
 export default function App() {
   const [route, setRoute] = useState<Route>({ name: 'library' });
@@ -26,17 +28,22 @@ export default function App() {
     case 'page':
       screen = <PageScreen pageId={route.pageId} nav={nav} />;
       break;
+    case 'vocab':
+      screen = <VocabScreen nav={nav} />;
+      break;
     case 'library':
       screen = <LibraryScreen nav={nav} />;
   }
 
   return (
     <LibraryProvider>
+    <VocabProvider>
       {screen}
       <View style={{ flex: 1, display: route.name === 'import' ? 'flex' : 'none' }}>
         <OcrScreen target={importTarget} nav={nav} active={route.name === 'import'} />
       </View>
       <StatusBar style="auto" />
+    </VocabProvider>
     </LibraryProvider>
   );
 }
