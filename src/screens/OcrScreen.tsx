@@ -1,20 +1,25 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import { DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
 import type { DocType, EngineId, EngineOverride, LangCode, OcrSettings } from '../ocr';
-import { Btn, Chip, Toggle } from '../components/ui';
+import {
+  Badge,
+  Btn,
+  Card,
+  Chip,
+  Field,
+  Header,
+  IconBtn,
+  ItemRow,
+  Row,
+  Screen,
+  Toggle,
+  useStyles,
+} from '../components/ui';
+import { icon, makeStyles, radius, space, useTheme } from '../theme';
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { useLibrary } from '../library/LibraryContext';
 import { addBook } from '../library/model';
@@ -117,7 +122,11 @@ export default function OcrScreen(props: {
   const busyRef = useRef(false);
   const [message, setMessage] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const { lookup, lookupWord, closeLookup } = useWordLookup();
+  const s = useStyles();
+  const os = useLocal();
+  const { c } = useTheme();
 
   // --- Kaydedilecek ders / bölüm (önseçim: hedef, yoksa ilk ders) ---
   const [saveBookId, setSaveBookId] = useState<string | undefined>(props.target.bookId);
@@ -429,273 +438,331 @@ export default function OcrScreen(props: {
     }
   };
 
-  return (
-    <View style={styles.root}>
-    <ScrollView style={styles.root} contentContainerStyle={styles.container}>
-      <Pressable onPress={() => props.nav({ name: 'library' })}>
-        <Text style={{ color: '#1a73e8', fontWeight: '600' }}>‹ Dersler</Text>
-      </Pressable>
-      <Text style={styles.title}>Not ekle</Text>
-      <Text style={styles.subtitle}>
-        Fotoğraf ya da PDF'i metne çevir, sonra bir dersin bölümüne kaydet
-      </Text>
+  const langLabel = (l: LangCode) => (l === 'eng' ? 'İngilizce' : l === 'tur' ? 'Türkçe' : 'İngilizce + Türkçe');
+  const statusTone = { bekliyor: 'muted', isleniyor: 'primary', tamam: 'success', hata: 'danger' } as const;
+  const docWarn = docTypeWarning(settings.docType, caps.vision);
 
-      {/* Ayarlar */}
-      <View style={styles.card}>
-        <Text style={styles.label}>Belge türü (varsayılan; her görselde ayrıca değiştirilebilir)</Text>
-        <View style={styles.row}>
-          {DOC_TYPES.map((d) => (
-            <Chip
-              key={d}
-              label={DOC_TYPE_LABEL[d]}
-              active={settings.docType === d}
-              onPress={() => setSetting('docType', d)}
-            />
-          ))}
+  // Kelime anlam kartı: ekranın altında sabit
+  const footer = lookup ? (
+    <View style={s.sheetWrap}>
+      <View style={s.sheet}>
+        <WordPanel
+          lookup={lookup}
+          onClose={closeLookup}
+          onRetry={() => {
+            const it = itemsRef.current.find((x) => x.id === lookup.itemId);
+            if (it) lookupWord(it.id, it.text, lookup.word, lookup.start);
+          }}
+        />
+      </View>
+    </View>
+  ) : null;
+
+  return (
+    <Screen footer={footer}>
+      <Header
+        back={{ label: 'Dersler', onPress: () => props.nav({ name: 'library' }) }}
+        title="Not ekle"
+        subtitle="Fotoğraf ya da PDF'i metne çevir, sonra bir dersin bölümüne kaydet."
+      />
+
+      {/* Ekleme alanı */}
+      <Card tone="primary" style={os.dropZone}>
+        <View style={os.dropIcon}>
+          <Ionicons name="cloud-upload-outline" size={28} color={c.primary} />
         </View>
-        <Text style={styles.hint}>
-          Basılı → Tesseract · El yazısı/Karışık → Google Vision · Otomatik → önce Tesseract, güven
-          düşükse Google Vision
+        <Text style={s.h3}>Fotoğraf ya da PDF ekle</Text>
+        <Text style={[s.muted, { textAlign: 'center' }]}>
+          {IS_WEB
+            ? 'Buraya sürükleyip bırak, Ctrl+V ile yapıştır ya da aşağıdan seç. Birden fazla dosya seçilebilir.'
+            : 'Galeriden seç ya da fotoğraf çek. Birden fazla fotoğraf seçilebilir.'}
         </Text>
-        {!!docTypeWarning(settings.docType, caps.vision) && (
-          <Text style={styles.warn}>⚠ {docTypeWarning(settings.docType, caps.vision)}</Text>
-        )}
-        {settings.docType === 'auto' && (
-          <View style={[styles.row, { alignItems: 'center' }]}>
-            <Text>Google Vision'a geçiş eşiği (Tesseract güveni %)</Text>
-            <TextInput
-              style={[styles.input, { width: 64 }]}
-              keyboardType="numeric"
-              value={String(settings.autoThreshold)}
-              onChangeText={(v) => {
-                const n = parseInt(v.replace(/\D/g, ''), 10);
-                setSetting('autoThreshold', isNaN(n) ? 0 : Math.min(100, n));
-              }}
-            />
+        <Row style={{ justifyContent: 'center' }}>
+          <Btn variant="primary" icon="images-outline" label="Fotoğraf seç" onPress={pickFromLibrary} />
+          <Btn icon="camera-outline" label="Fotoğraf çek" onPress={takePhoto} />
+          {IS_WEB && <Btn icon="document-outline" label="PDF seç" onPress={pickPdf} />}
+        </Row>
+      </Card>
+
+      {!!message && (
+        <Row wrap={false} style={{ alignItems: 'flex-start' }}>
+          <Ionicons name="information-circle-outline" size={icon.md} color={c.primary} />
+          <Text style={[s.muted, { flex: 1 }]}>{message}</Text>
+        </Row>
+      )}
+
+      {/* Ayarlar (kapalı başlar, özet görünür) */}
+      <Card style={{ padding: 0, gap: 0 }}>
+        <Pressable
+          onPress={() => setShowSettings((x) => !x)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showSettings }}
+          style={os.settingsHead}
+        >
+          <Ionicons name="options-outline" size={icon.md} color={c.textMuted} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.label}>Okuma ayarları</Text>
+            <Text style={s.caption} numberOfLines={1}>
+              {DOC_TYPE_LABEL[settings.docType]} · {langLabel(settings.lang)}
+              {settings.mergeLines ? ' · satırlar birleşik' : ''}
+            </Text>
+          </View>
+          <Badge
+            label={!caps.online ? 'Sunucu yok' : caps.define ? 'Sunucu bağlı' : 'Sunucu: anahtar yok'}
+            tone={!caps.online ? 'danger' : caps.define ? 'success' : 'warning'}
+          />
+          <Ionicons name={showSettings ? 'chevron-up' : 'chevron-down'} size={icon.md} color={c.textMuted} />
+        </Pressable>
+
+        {showSettings && (
+          <View style={os.settingsBody}>
+            <View style={{ gap: space.sm }}>
+              <Text style={s.label}>Belge türü</Text>
+              <Row>
+                {DOC_TYPES.map((d) => (
+                  <Chip key={d} label={DOC_TYPE_LABEL[d]} active={settings.docType === d} onPress={() => setSetting('docType', d)} />
+                ))}
+              </Row>
+              <Text style={s.caption}>
+                Basılı → Tesseract · El yazısı/Karışık → Google Vision · Otomatik → önce Tesseract, güven düşükse Google
+                Vision. Her görselde ayrıca değiştirilebilir.
+              </Text>
+              {!!docWarn && <Text style={s.warn}>{docWarn}</Text>}
+              {settings.docType === 'auto' && (
+                <Row wrap={false}>
+                  <Text style={[s.body, { flex: 1 }]}>Google Vision'a geçiş eşiği (Tesseract güveni %)</Text>
+                  <Field
+                    style={{ width: 64, flex: 0 }}
+                    keyboardType="numeric"
+                    value={String(settings.autoThreshold)}
+                    accessibilityLabel="Geçiş eşiği yüzde"
+                    onChangeText={(v) => {
+                      const n = parseInt(v.replace(/\D/g, ''), 10);
+                      setSetting('autoThreshold', isNaN(n) ? 0 : Math.min(100, n));
+                    }}
+                  />
+                </Row>
+              )}
+            </View>
+
+            <View style={{ gap: space.sm }}>
+              <Text style={s.label}>Metnin dili</Text>
+              <Row>
+                {(['eng', 'tur', 'eng+tur'] as LangCode[]).map((l) => (
+                  <Chip key={l} label={langLabel(l)} active={settings.lang === l} onPress={() => setSetting('lang', l)} />
+                ))}
+              </Row>
+            </View>
+
+            <View>
+              <Toggle
+                label="Görüntüyü iyileştir"
+                hint="Gri ton, kontrast, ölçekleme (Tesseract). Genelde açık kalmalı."
+                value={settings.enhance}
+                onChange={(v) => setSetting('enhance', v)}
+              />
+              <Toggle
+                label="Siyah-beyaz yap"
+                hint="Gölgeli ya da loş fotoğraflar için (Tesseract)."
+                value={settings.binarize}
+                onChange={(v) => setSetting('binarize', v)}
+              />
+              <Toggle
+                label="Satırları birleştir"
+                hint="Metni paragraf hâline getirir, bölünmüş kelimeleri yapıştırır."
+                value={settings.mergeLines}
+                onChange={(v) => setSetting('mergeLines', v)}
+              />
+            </View>
+
+            <Text style={caps.online ? s.caption : s.warn}>
+              {caps.online
+                ? `Sunucu bağlı · Google Vision ${caps.vision ? 'açık' : 'kapalı (anahtar yok)'} · Kelime anlamı ${caps.define ? 'açık' : 'kapalı (anahtar yok)'}`
+                : `Sunucuya ulaşılamıyor (${apiBase(settings.apiUrl)}). Sadece Tesseract çalışır, kelime anlamı kapalı.`}
+            </Text>
+
+            <Pressable
+              onPress={() => setShowAdvanced((x) => !x)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showAdvanced }}
+              style={os.advancedToggle}
+            >
+              <Ionicons name={showAdvanced ? 'chevron-down' : 'chevron-forward'} size={icon.sm} color={c.primary} />
+              <Text style={s.link}>Gelişmiş</Text>
+            </Pressable>
+            {showAdvanced && (
+              <View style={{ gap: space.sm }}>
+                <Text style={s.caption}>Motor seçimi (belge türü yönlendirmesini ezer)</Text>
+                <Row>
+                  {(['route', 'local', 'cloud'] as EngineOverride[]).map((o) => (
+                    <Chip
+                      key={o}
+                      small
+                      label={o === 'route' ? 'Belge türüne göre' : `Hep ${ENGINE_LABEL[o]}`}
+                      active={settings.engineOverride === o}
+                      onPress={() => setSetting('engineOverride', o)}
+                    />
+                  ))}
+                </Row>
+                <Field
+                  label="Sunucu adresi"
+                  value={settings.apiUrl}
+                  onChangeText={(v) => setSetting('apiUrl', v)}
+                  placeholder={DEFAULT_API_URL}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            )}
           </View>
         )}
+      </Card>
 
-        <Text style={caps.online ? styles.hint : styles.warn}>
-          {caps.online
-            ? `Sunucu: bağlı · Google Vision ${caps.vision ? '✓' : '✗ (anahtar yok)'} · Kelime anlamı ${caps.define ? '✓' : '✗ (anahtar yok)'}`
-            : `⚠ Sunucuya ulaşılamıyor (${apiBase(settings.apiUrl)}). Sadece Tesseract çalışır, kelime anlamı kapalı.`}
-        </Text>
-
-        <Text style={styles.label}>Metnin dili</Text>
-        <View style={styles.row}>
-          {(['eng', 'tur', 'eng+tur'] as LangCode[]).map((l) => (
-            <Chip
-              key={l}
-              label={l === 'eng' ? 'İngilizce' : l === 'tur' ? 'Türkçe' : 'İngilizce + Türkçe'}
-              active={settings.lang === l}
-              onPress={() => setSetting('lang', l)}
-            />
-          ))}
-        </View>
-
-        <Toggle
-          label="Görüntüyü iyileştir – Tesseract için (gri ton, kontrast, ölçekleme)"
-          value={settings.enhance}
-          onChange={(v) => setSetting('enhance', v)}
+      {/* Kuyruk özeti */}
+      {items.length > 0 && (
+        <ItemRow
+          main={
+            <Row>
+              {busy && <ActivityIndicator size="small" color={c.primary} />}
+              <Text style={s.label}>
+                {items.length} dosya · {doneCount} hazır{busy ? ' · işleniyor…' : ''}
+              </Text>
+            </Row>
+          }
+          actions={
+            <Row>
+              <Btn small icon="refresh" label="Tümünü yeniden işle" onPress={rerunAll} />
+              <Btn small variant="danger" icon="trash-outline" label="Temizle" onPress={clearAll} />
+            </Row>
+          }
         />
-        <Toggle
-          label="Siyah-beyaz yap – Tesseract için (gölgeli / loş fotoğraflar)"
-          value={settings.binarize}
-          onChange={(v) => setSetting('binarize', v)}
-        />
-        <Toggle
-          label="Satırları birleştir (paragraf halinde metin)"
-          value={settings.mergeLines}
-          onChange={(v) => setSetting('mergeLines', v)}
-        />
-
-        <Pressable onPress={() => setShowAdvanced((x) => !x)}>
-          <Text style={[styles.label, { color: '#1a73e8' }]}>
-            {showAdvanced ? '▾' : '▸'} Gelişmiş
-          </Text>
-        </Pressable>
-        {showAdvanced && (
-          <>
-            <Text style={styles.hint}>Motor seçimi (belge türü yönlendirmesini ezer)</Text>
-            <View style={styles.row}>
-              {(['route', 'local', 'cloud'] as EngineOverride[]).map((o) => (
-                <Chip
-                  key={o}
-                  label={o === 'route' ? 'Belge türüne göre' : `Hep ${ENGINE_LABEL[o]}`}
-                  active={settings.engineOverride === o}
-                  onPress={() => setSetting('engineOverride', o)}
-                />
-              ))}
-            </View>
-            <Text style={styles.hint}>Sunucu adresi (boş: {DEFAULT_API_URL})</Text>
-            <TextInput
-              style={styles.input}
-              value={settings.apiUrl}
-              onChangeText={(v) => setSetting('apiUrl', v)}
-              placeholder={DEFAULT_API_URL}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </>
-        )}
-      </View>
-
-      {/* Aksiyonlar */}
-      <View style={styles.row}>
-        <Btn label="📁 Fotoğraf seç" onPress={pickFromLibrary} primary />
-        <Btn label="📷 Fotoğraf çek" onPress={takePhoto} primary />
-        {IS_WEB && <Btn label="📄 PDF seç" onPress={pickPdf} primary />}
-        {items.length > 0 && <Btn label="↻ Tümünü yeniden işle" onPress={rerunAll} />}
-        {items.length > 0 && <Btn label="Temizle" onPress={clearAll} />}
-      </View>
-      {IS_WEB && (
-        <Text style={styles.hint}>
-          Görseli Ctrl+V ile yapıştırabilir veya görsel/PDF'i sayfaya sürükleyip bırakabilirsin.
-          Metin katmanı olan PDF'lerde OCR yapılmaz, metin doğrudan alınır.
-        </Text>
-      )}
-      {!!message && <Text style={styles.message}>{message}</Text>}
-      {busy && (
-        <View style={[styles.row, { alignItems: 'center' }]}>
-          <ActivityIndicator />
-          <Text style={styles.hint}>
-            İşleniyor… ({doneCount}/{items.length})
-          </Text>
-        </View>
       )}
 
       {/* Sonuçlar */}
       {items.map((it) => (
-        <View key={it.id} style={styles.card}>
-          <View style={styles.itemHeader}>
+        <Card key={it.id}>
+          <Row wrap={false} style={{ alignItems: 'flex-start' }}>
             {it.uri ? (
-              <Image source={{ uri: it.uri }} style={styles.thumb} resizeMode="contain" />
+              <Image source={{ uri: it.uri }} style={os.thumb} resizeMode="cover" accessibilityLabel={it.name} />
             ) : (
-              <View style={[styles.thumb, { alignItems: 'center', justifyContent: 'center' }]}>
-                <Text style={{ fontSize: 32 }}>📄</Text>
+              <View style={[os.thumb, os.thumbEmpty]}>
+                <Ionicons name="document-text-outline" size={28} color={c.textMuted} />
               </View>
             )}
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.itemName} numberOfLines={1}>
+            <View style={{ flex: 1, gap: space.xs }}>
+              <Text style={s.label} numberOfLines={1}>
                 {it.name}
               </Text>
-              <Text style={[styles.status, styles[`st_${it.status}`]]}>
-                {STATUS_LABEL[it.status]}
-                {it.status === 'isleniyor' &&
-                  ` – ${it.stage || '...'} ${Math.round(it.progress * 100)}%`}
-              </Text>
-              {!it.fromPdfText && (
-                <View style={styles.row}>
-                  {DOC_TYPES.map((d) => (
-                    <Chip
-                      key={d}
-                      small
-                      label={DOC_TYPE_LABEL[d]}
-                      active={(it.docType ?? settings.docType) === d}
-                      onPress={() => setItemDocType(it.id, d)}
-                    />
-                  ))}
-                </View>
-              )}
-              {it.status === 'tamam' && (
-                <Text style={styles.hint}>
-                  {it.fromPdfText
-                    ? 'PDF metin katmanı (OCR yok)  ·  '
-                    : it.engine
-                      ? `Motor: ${ENGINE_LABEL[it.engine]}  ·  `
-                      : ''}
-                  {it.confidence != null ? `Güven: ${Math.round(it.confidence)}%  ·  ` : ''}
-                  {it.ms != null ? `${(it.ms / 1000).toFixed(1)} sn  ·  ` : ''}
-                  {it.text.length} karakter
-                  {it.edited ? '  ·  düzenlendi' : ''}
-                </Text>
-              )}
-              {it.status === 'tamam' && !!it.fallbackReason && (
-                <Text style={styles.hint}>↪ Google Vision'a geçildi: {it.fallbackReason}</Text>
-              )}
-              {it.status === 'tamam' && !!it.warning && (
-                <Text style={styles.warn}>⚠ {it.warning}</Text>
-              )}
-              {it.status === 'hata' && <Text style={styles.error}>{it.error}</Text>}
-              <View style={styles.row}>
-                {it.status === 'tamam' && <Btn small label="Kopyala" onPress={() => copy(it.text)} />}
-                {it.status === 'tamam' && !!it.text && (
-                  <Btn
-                    small
-                    label={it.editing ? '📖 Okuma modu' : '✏️ Düzenle'}
-                    onPress={() => {
-                      if (lookup?.itemId === it.id) closeLookup();
-                      patchItem(it.id, { editing: !it.editing });
-                    }}
-                  />
+              <Row>
+                <Badge label={STATUS_LABEL[it.status]} tone={statusTone[it.status]} />
+                {it.status === 'tamam' && (
+                  <Text style={s.caption}>
+                    {it.fromPdfText ? 'PDF metni' : it.engine ? ENGINE_LABEL[it.engine] : ''}
+                    {it.confidence != null ? ` · güven %${Math.round(it.confidence)}` : ''}
+                    {it.ms != null ? ` · ${(it.ms / 1000).toFixed(1)} sn` : ''}
+                    {it.edited ? ' · düzenlendi' : ''}
+                  </Text>
                 )}
-                {it.status !== 'isleniyor' && !it.fromPdfText && (
-                  <Btn small label="Yeniden işle" onPress={() => rerun(it.id)} />
-                )}
-                {it.status !== 'isleniyor' && (
-                  <Btn small label="Sil" onPress={() => removeItem(it.id)} />
-                )}
-              </View>
+              </Row>
             </View>
-          </View>
+            <View style={os.itemActions}>
+              {it.status === 'tamam' && !!it.text && (
+                <IconBtn
+                  icon={it.editing ? 'reader-outline' : 'create-outline'}
+                  label={it.editing ? 'Okuma moduna geç' : 'Metni düzenle'}
+                  onPress={() => {
+                    if (lookup?.itemId === it.id) closeLookup();
+                    patchItem(it.id, { editing: !it.editing });
+                  }}
+                />
+              )}
+              {it.status === 'tamam' && <IconBtn icon="copy-outline" label="Metni kopyala" onPress={() => copy(it.text)} />}
+              {it.status !== 'isleniyor' && !it.fromPdfText && (
+                <IconBtn icon="refresh" label="Yeniden işle" onPress={() => rerun(it.id)} />
+              )}
+              {it.status !== 'isleniyor' && (
+                <IconBtn icon="trash-outline" tone="danger" label="Listeden kaldır" onPress={() => removeItem(it.id)} />
+              )}
+            </View>
+          </Row>
+
+          {/* Tam genişlik: ilerleme, belge türü, uyarılar */}
+          {it.status === 'isleniyor' && (
+            <View style={{ gap: 2 }}>
+              <View style={os.progressTrack}>
+                <View style={[os.progressFill, { width: `${Math.round(it.progress * 100)}%` }]} />
+              </View>
+              <Text style={s.caption}>
+                {it.stage || 'Başlıyor'} · %{Math.round(it.progress * 100)}
+              </Text>
+            </View>
+          )}
+          {!it.fromPdfText && (
+            <Row>
+              <Text style={s.caption}>Belge türü:</Text>
+              {DOC_TYPES.map((d) => (
+                <Chip
+                  key={d}
+                  small
+                  label={DOC_TYPE_LABEL[d]}
+                  active={(it.docType ?? settings.docType) === d}
+                  onPress={() => setItemDocType(it.id, d)}
+                />
+              ))}
+            </Row>
+          )}
+          {it.status === 'tamam' && !!it.fallbackReason && (
+            <Text style={s.caption}>Google Vision'a geçildi: {it.fallbackReason}</Text>
+          )}
+          {it.status === 'tamam' && !!it.warning && <Text style={s.warn}>{it.warning}</Text>}
+          {it.status === 'hata' && <Text style={s.error}>{it.error}</Text>}
+
           {it.status === 'tamam' &&
             (it.text ? (
               it.editing ? (
                 <TextInput
-                  style={styles.textArea}
+                  style={s.textArea}
                   multiline
                   value={it.text}
                   onChangeText={(v) => patchItem(it.id, { text: v, edited: true })}
+                  accessibilityLabel={`${it.name} metni`}
                 />
               ) : (
-                <>
-                  <View style={styles.readBox}>
-                    <TappableText
-                      text={it.text}
-                      selectedStart={lookup?.itemId === it.id ? lookup.start : undefined}
-                      onWord={(w, start) => lookupWord(it.id, it.text, w, start)}
-                    />
-                  </View>
-                </>
+                <View style={os.readBox}>
+                  <TappableText
+                    text={it.text}
+                    selectedStart={lookup?.itemId === it.id ? lookup.start : undefined}
+                    onWord={(w, start) => lookupWord(it.id, it.text, w, start)}
+                  />
+                </View>
               )
             ) : (
-              <Text style={styles.hint}>Metin bulunamadı.</Text>
+              <Text style={s.caption}>Metin bulunamadı.</Text>
             ))}
-        </View>
+        </Card>
       ))}
 
-      {doneCount > 1 && !!combinedText && (
-        <View style={styles.card}>
-          <Text style={styles.label}>Tüm metin ({doneCount} görsel)</Text>
-          <View style={styles.row}>
-            <Btn small label="Tümünü kopyala" onPress={() => copy(combinedText)} />
-            {IS_WEB && <Btn small label=".txt indir" onPress={downloadTxt} />}
-          </View>
-          <TextInput style={[styles.textArea, { minHeight: 200 }]} multiline value={combinedText} editable={false} />
-        </View>
-      )}
-      {doneCount === 1 && IS_WEB && (
-        <View style={styles.row}>
-          <Btn small label=".txt indir" onPress={downloadTxt} />
-        </View>
-      )}
-
-      {/* Kütüphaneye kaydet */}
+      {/* Derse kaydet */}
       {doneCount > 0 && (
-        <View style={[styles.card, { borderColor: '#1a73e8' }]}>
-          <Text style={styles.label}>📚 Derse kaydet</Text>
+        <Card tone="primary">
+          <Row>
+            <Ionicons name="library-outline" size={icon.lg} color={c.primary} />
+            <Text style={s.h3}>Derse kaydet</Text>
+          </Row>
           {lib.books.length === 0 ? (
             <>
-              <Text style={styles.hint}>Henüz ders yok, önce bir ders oluştur:</Text>
-              <View style={[styles.row, { alignItems: 'center' }]}>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
+              <Text style={s.muted}>Henüz ders yok, önce bir ders oluştur:</Text>
+              <Row wrap={false}>
+                <Field
+                  style={{ flex: 1 }}
                   value={newBookTitle}
                   onChangeText={setNewBookTitle}
                   placeholder="ör. Biyoloji 101"
+                  accessibilityLabel="Yeni ders adı"
                 />
                 <Btn
-                  label="+ Ders"
+                  icon="add"
+                  label="Ders"
                   onPress={() => {
                     if (!newBookTitle.trim()) return;
                     updateLib((l) => {
@@ -706,16 +773,17 @@ export default function OcrScreen(props: {
                     setNewBookTitle('');
                   }}
                 />
-              </View>
+              </Row>
             </>
           ) : (
             <>
-              <Text style={styles.hint}>Ders</Text>
-              <View style={styles.row}>
+              <Text style={s.label}>Ders</Text>
+              <Row>
                 {lib.books.map((b) => (
                   <Chip
                     key={b.id}
                     small
+                    icon="book-outline"
                     label={b.title}
                     active={b.id === saveBook?.id}
                     onPress={() => {
@@ -724,134 +792,90 @@ export default function OcrScreen(props: {
                     }}
                   />
                 ))}
-              </View>
-              <Text style={styles.hint}>Bölüm (yeni bölümü dersin içindekiler ekranından ekleyebilirsin)</Text>
-              <View style={styles.row}>
-                {saveBook?.sections.map((s) => (
+              </Row>
+              <Text style={s.label}>Bölüm</Text>
+              <Row>
+                {saveBook?.sections.map((sec, i) => (
                   <Chip
-                    key={s.id}
+                    key={sec.id}
                     small
-                    label={s.title}
-                    active={s.id === saveSection?.id}
-                    onPress={() => setSaveSectionId(s.id)}
+                    label={`${i + 1}. ${sec.title}`}
+                    active={sec.id === saveSection?.id}
+                    onPress={() => setSaveSectionId(sec.id)}
                   />
                 ))}
-              </View>
+              </Row>
+              <Text style={s.caption}>Yeni bölümü dersin içindekiler ekranından ekleyebilirsin.</Text>
               <Btn
-                primary
+                variant="primary"
+                icon="save-outline"
                 disabled={saving || busy}
-                label={
-                  saving
-                    ? 'Kaydediliyor…'
-                    : `${doneCount} sayfayı kaydet → ${saveBook?.title} › ${saveSection?.title}`
-                }
+                label={saving ? 'Kaydediliyor…' : `${doneCount} sayfayı "${saveSection?.title}" bölümüne kaydet`}
                 onPress={saveToLibrary}
               />
-              {busy && <Text style={styles.hint}>Tüm görseller bitince kaydedebilirsin.</Text>}
+              {busy && <Text style={s.caption}>Tüm dosyalar bitince kaydedebilirsin.</Text>}
             </>
           )}
-        </View>
+        </Card>
+      )}
+
+      {/* Tüm metin (kopyala / indir) */}
+      {doneCount > 0 && !!combinedText && (
+        <Card>
+          <ItemRow
+            main={<Text style={s.label}>Tüm metin ({doneCount} dosya)</Text>}
+            actions={
+              <Row>
+                <Btn small icon="copy-outline" label="Kopyala" onPress={() => copy(combinedText)} />
+                {IS_WEB && <Btn small icon="download-outline" label=".txt indir" onPress={downloadTxt} />}
+              </Row>
+            }
+          />
+          {doneCount > 1 && (
+            <TextInput
+              style={[s.textArea, { minHeight: 160 }]}
+              multiline
+              value={combinedText}
+              editable={false}
+              accessibilityLabel="Tüm metin"
+            />
+          )}
+        </Card>
       )}
       {/* alttaki sabit anlam kartı içeriği örtmesin */}
-      {lookup && <View style={{ height: 180 }} />}
-    </ScrollView>
-
-    {/* Anlam kartı: ekranın altında sabit, uzun metinde de görünür */}
-    {lookup && (
-      <View style={styles.sheet}>
-        <WordPanel
-          lookup={lookup}
-          onClose={closeLookup}
-          onRetry={() => {
-            const it = itemsRef.current.find((x) => x.id === lookup.itemId);
-            if (it) lookupWord(it.id, it.text, lookup.word, lookup.start);
-          }}
-        />
-      </View>
-    )}
-    </View>
+      {lookup && <View style={{ height: 240 }} />}
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#f4f5f7' },
-  container: { padding: 16, gap: 12, width: '100%', maxWidth: 900, alignSelf: 'center' },
-  title: { fontSize: 26, fontWeight: '700' },
-  subtitle: { color: '#666', marginTop: -8 },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 10,
-    padding: 12,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#e3e5e8',
+const useLocal = makeStyles((c) => ({
+  dropZone: {
+    alignItems: 'center',
+    paddingVertical: space.xl,
+    borderStyle: 'dashed',
+    backgroundColor: c.primarySoft,
   },
-  label: { fontWeight: '600', marginTop: 6 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  hint: { color: '#777', fontSize: 12 },
-  message: { color: '#1a5fb4' },
-  error: { color: '#c01c28', fontSize: 13 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 6,
-    padding: 8,
-    backgroundColor: '#fff',
+  dropIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.pill,
+    backgroundColor: c.card,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  btn: {
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    backgroundColor: '#e8eaed',
-  },
-  btnPrimary: { backgroundColor: '#1a73e8' },
-  btnSmall: { paddingVertical: 6, paddingHorizontal: 10 },
-  btnText: { fontWeight: '600', color: '#222' },
-  chip: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#1a73e8',
-  },
-  chipActive: { backgroundColor: '#1a73e8' },
-  chipSmall: { paddingVertical: 3, paddingHorizontal: 8 },
-  warn: { color: '#b35c00', fontSize: 12 },
-  chipText: { color: '#1a73e8' },
-  itemHeader: { flexDirection: 'row', gap: 12 },
-  thumb: { width: 110, height: 140, backgroundColor: '#eee', borderRadius: 6 },
-  itemName: { fontWeight: '600' },
-  status: { fontWeight: '600' },
-  st_bekliyor: { color: '#777' },
-  st_isleniyor: { color: '#1a73e8' },
-  st_tamam: { color: '#26a269' },
-  st_hata: { color: '#c01c28' },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: 12,
-    width: '100%',
-    maxWidth: 900,
-    alignSelf: 'center',
-  },
+  settingsHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, minHeight: 56 },
+  settingsBody: { padding: space.lg, paddingTop: 0, gap: space.lg },
+  advancedToggle: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 32, alignSelf: 'flex-start' },
+  thumb: { width: 56, height: 72, borderRadius: radius.sm, backgroundColor: c.cardAlt },
+  thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
+  itemActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 2 * 44 },
+  progressTrack: { height: 6, borderRadius: radius.pill, backgroundColor: c.cardAlt, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: radius.pill, backgroundColor: c.primary },
   readBox: {
     borderWidth: 1,
-    borderColor: '#eee',
-    borderRadius: 6,
-    padding: 10,
-    backgroundColor: '#fcfcfc',
+    borderColor: c.border,
+    borderRadius: radius.sm,
+    padding: space.md,
+    backgroundColor: c.bg,
   },
-  textArea: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 6,
-    padding: 10,
-    minHeight: 140,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlignVertical: 'top',
-    backgroundColor: '#fcfcfc',
-  },
-});
+}));

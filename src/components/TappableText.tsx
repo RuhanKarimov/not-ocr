@@ -1,21 +1,25 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import type { WordInfo } from '../dictionary/define';
+import { font, icon, makeStyles, radius, readingFont, space, useTheme } from '../theme';
 import { tokenize } from '../utils/text';
 import { addContext, addSense, findByForm, senseWithSentence, setStatus } from '../vocab/model';
-import type { VocabStatus } from '../vocab/model';
 import { useVocab } from '../vocab/VocabContext';
+import { Badge, Btn, IconBtn, Row } from './ui';
 
 /**
  * Metni dokunulabilir kelimelere böler. onWord: kelime + metindeki başlangıç konumu.
  * Sözlükte "öğreniyorum" durumundaki kelimeler altı noktalı çizgiyle işaretlenir
- * (bilinen kelimeler işaretlenmez, dikkat dağıtmasın).
+ * (bilinen kelimeler işaretlenmez, dikkat dağıtmasın). reading: serif, okuma boyutu.
  */
 export function TappableText(props: {
   text: string;
   selectedStart?: number;
   onWord: (word: string, start: number) => void;
+  reading?: boolean;
 }) {
+  const s = useLocal();
   const { forms } = useVocab();
   const parts = useMemo(() => {
     let pos = 0;
@@ -27,16 +31,17 @@ export function TappableText(props: {
   }, [props.text]);
 
   return (
-    <Text style={styles.text}>
+    <Text style={[s.text, props.reading && s.reading]} selectable={false}>
       {parts.map((p) =>
         p.word ? (
           <Text
             key={p.start}
             onPress={() => props.onWord(p.t, p.start)}
+            accessibilityRole="button"
+            accessibilityHint="Anlamını göster"
             style={[
-              styles.word,
-              forms.get(p.t.toLowerCase()) === 'learning' && styles.learning,
-              p.start === props.selectedStart && styles.selected,
+              forms.get(p.t.toLowerCase()) === 'learning' && s.learning,
+              p.start === props.selectedStart && s.selected,
             ]}
           >
             {p.t}
@@ -68,34 +73,42 @@ export function WordPanel(props: {
   onRetry: () => void;
   pageId?: string;
 }) {
+  const s = useLocal();
+  const { c } = useTheme();
   const { lookup: l } = props;
   return (
-    <View style={styles.panel}>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
-        <Text style={styles.headword}>{l.info?.lemma ?? l.word}</Text>
-        {!!l.info && <Text style={styles.pos}>{l.info.part_of_speech}</Text>}
-        <Text style={{ flex: 1 }} />
-        <Text onPress={props.onClose} style={styles.close}>
-          ✕
-        </Text>
-      </View>
-      {l.status === 'loading' && <Text style={styles.muted}>Anlam getiriliyor…</Text>}
+    <View style={s.panel} accessibilityLiveRegion="polite">
+      <Row wrap={false} style={{ alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Row>
+            <Text style={s.headword}>{l.info?.lemma ?? l.word}</Text>
+            {!!l.info && <Badge label={l.info.part_of_speech} tone="primary" />}
+          </Row>
+        </View>
+        <IconBtn icon="close" label="Anlam kartını kapat" onPress={props.onClose} />
+      </Row>
+
+      {l.status === 'loading' && (
+        <Row>
+          <ActivityIndicator size="small" color={c.primary} />
+          <Text style={s.muted}>Anlam getiriliyor…</Text>
+        </Row>
+      )}
       {l.status === 'error' && (
-        <Text style={styles.error}>
-          {l.error}{' '}
-          <Text onPress={props.onRetry} style={styles.link}>
-            Tekrar dene
-          </Text>
-        </Text>
+        <View style={{ gap: space.sm }}>
+          <Text style={s.error}>{l.error}</Text>
+          <Btn small icon="refresh" label="Tekrar dene" onPress={props.onRetry} />
+        </View>
       )}
       {l.status === 'done' && l.info && (
         <>
-          <Text style={styles.def}>{l.info.definition}</Text>
-          <Text style={styles.example}>“{l.info.example}”</Text>
+          <Text style={s.def}>{l.info.definition}</Text>
+          <Text style={s.example}>“{l.info.example}”</Text>
         </>
       )}
-      <Text style={styles.muted} numberOfLines={2}>
-        Bağlam: {l.sentence}
+      <Text style={s.context} numberOfLines={2}>
+        <Text style={{ fontWeight: '600' }}>Bu cümlede: </Text>
+        {l.sentence}
       </Text>
       {l.status === 'done' && l.info && <VocabActions lookup={l} info={l.info} pageId={props.pageId} />}
     </View>
@@ -104,10 +117,12 @@ export function WordPanel(props: {
 
 /** Sözlük durumu + uygun işlem: ekle / yeni anlam ekle / bu cümleyi örnek ekle / öğrendim */
 function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordInfo; pageId?: string }) {
+  const s = useLocal();
+  const { c } = useTheme();
   const { vocab, update } = useVocab();
   const entry = findByForm(vocab, info.lemma) ?? findByForm(vocab, l.word);
   const here = entry && senseWithSentence(entry, l.sentence);
-  const matchIdx = entry ? entry.senses.findIndex((s) => s.id === l.matchSenseId) : -1;
+  const matchIdx = entry ? entry.senses.findIndex((x) => x.id === l.matchSenseId) : -1;
   const input = {
     lemma: info.lemma,
     form: l.word,
@@ -117,76 +132,89 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
     sentence: l.sentence,
     pageId,
   };
-  const status = (s: VocabStatus) => entry && update((v) => setStatus(v, entry.lemma, s));
 
   let note = '';
+  let tone: 'muted' | 'success' | 'primary' | 'warning' = 'muted';
   let action: { label: string; run: () => void } | null = null;
   if (!entry) {
-    action = { label: '＋ Sözlüğe ekle', run: () => update((v) => addSense(v, input)) };
+    action = { label: 'Sözlüğe ekle', run: () => update((v) => addSense(v, input)) };
   } else if (here) {
-    note = `✓ Bu cümleyle sözlüğünde (${entry.senses.indexOf(here) + 1}. anlam)`;
+    note = `Bu cümleyle sözlüğünde (${entry.senses.indexOf(here) + 1}. anlam)`;
+    tone = 'success';
   } else if (matchIdx >= 0) {
-    note = `Bu anlam sözlüğünde var (${matchIdx + 1}. anlam), bu cümle henüz yok.`;
+    note = `Bu anlam sözlüğünde var (${matchIdx + 1}. anlam); bu cümle henüz yok.`;
+    tone = 'primary';
     action = {
-      label: '＋ Bu cümleyi örnek olarak ekle',
-      run: () => update((v) => addContext(v, entry.lemma, entry.senses[matchIdx].id, { sentence: l.sentence, form: l.word, pageId })),
+      label: 'Bu cümleyi örnek ekle',
+      run: () =>
+        update((v) =>
+          addContext(v, entry.lemma, entry.senses[matchIdx].id, { sentence: l.sentence, form: l.word, pageId })
+        ),
     };
   } else {
-    note = `Sözlüğünde bu kelimenin ${entry.senses.length} anlamı var; bu cümlede farklı bir anlamda.`;
-    action = { label: '＋ Yeni anlam olarak ekle', run: () => update((v) => addSense(v, input)) };
+    note = `Sözlüğünde ${entry.senses.length} anlamı var; bu cümlede farklı bir anlamda.`;
+    tone = 'warning';
+    action = { label: 'Yeni anlam olarak ekle', run: () => update((v) => addSense(v, input)) };
   }
+  const noteColor = { muted: c.textMuted, success: c.success, primary: c.primary, warning: c.warning }[tone];
+  const noteIcon = { muted: 'information-circle', success: 'checkmark-circle', primary: 'link', warning: 'git-branch' }[
+    tone
+  ] as React.ComponentProps<typeof Ionicons>['name'];
 
   return (
-    <View style={styles.vocabRow}>
-      {!!note && <Text style={styles.vocabNote}>{note}</Text>}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {action && (
-          <Pressable onPress={action.run} style={[styles.vbtn, styles.vbtnPrimary]}>
-            <Text style={{ color: '#fff', fontWeight: '600' }}>{action.label}</Text>
-          </Pressable>
-        )}
+    <View style={s.vocabRow}>
+      {!!note && (
+        <Row wrap={false} style={{ alignItems: 'flex-start' }}>
+          <Ionicons name={noteIcon} size={icon.sm} color={noteColor} style={{ marginTop: 2 }} />
+          <Text style={[s.note, { color: noteColor }]}>{note}</Text>
+        </Row>
+      )}
+      <Row>
+        {action && <Btn small variant="primary" icon="add" label={action.label} onPress={action.run} />}
         {entry && (
-          <Pressable
-            onPress={() => status(entry.status === 'known' ? 'learning' : 'known')}
-            style={styles.vbtn}
-          >
-            <Text style={{ fontWeight: '600' }}>
-              {entry.status === 'known' ? '↺ Tekrar öğren' : '✓ Öğrendim'}
-            </Text>
-          </Pressable>
+          <Btn
+            small
+            icon={entry.status === 'known' ? 'refresh' : 'checkmark-done'}
+            label={entry.status === 'known' ? 'Tekrar öğren' : 'Öğrendim'}
+            onPress={() => update((v) => setStatus(v, entry.lemma, entry.status === 'known' ? 'learning' : 'known'))}
+          />
         )}
-      </View>
+      </Row>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  text: { fontSize: 16, lineHeight: 26, color: '#222' },
-  word: {},
+const useLocal = makeStyles((c) => ({
+  text: { fontSize: font.body, lineHeight: 26, color: c.text },
+  reading: { fontFamily: readingFont, fontSize: font.reading, lineHeight: 32 },
   learning: {
     textDecorationLine: 'underline',
     textDecorationStyle: 'dotted',
-    textDecorationColor: '#1a73e8',
+    textDecorationColor: c.learning,
   },
-  selected: { backgroundColor: '#ffe58a', borderRadius: 3 },
-  vocabRow: { borderTopWidth: 1, borderColor: '#f0d264', paddingTop: 6, gap: 6 },
-  vocabNote: { fontSize: 13, color: '#5a4a00' },
-  vbtn: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#f1ecd4' },
-  vbtnPrimary: { backgroundColor: '#1a73e8' },
+  selected: { backgroundColor: c.highlight, borderRadius: 3 },
   panel: {
+    backgroundColor: c.card,
     borderWidth: 1,
-    borderColor: '#f0d264',
-    backgroundColor: '#fffbea',
-    borderRadius: 8,
-    padding: 10,
-    gap: 4,
+    borderColor: c.border,
+    borderTopWidth: 3,
+    borderTopColor: c.primary,
+    borderRadius: radius.md,
+    padding: space.lg,
+    paddingTop: space.md,
+    gap: space.sm,
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
   },
-  headword: { fontSize: 18, fontWeight: '700' },
-  pos: { fontStyle: 'italic', color: '#666' },
-  close: { fontSize: 16, color: '#666', paddingHorizontal: 6 },
-  def: { fontSize: 15 },
-  example: { fontSize: 14, color: '#444', fontStyle: 'italic' },
-  muted: { fontSize: 12, color: '#888' },
-  error: { fontSize: 13, color: '#c01c28' },
-  link: { color: '#1a73e8', fontWeight: '600' },
-});
+  headword: { fontSize: font.h2, fontWeight: '700', color: c.text, fontFamily: readingFont },
+  def: { fontSize: font.body, color: c.text, lineHeight: 24 },
+  example: { fontSize: font.small, color: c.textMuted, fontStyle: 'italic', lineHeight: 20 },
+  context: { fontSize: font.caption, color: c.textMuted, lineHeight: 18 },
+  muted: { fontSize: font.small, color: c.textMuted },
+  error: { fontSize: font.small, color: c.danger },
+  vocabRow: { borderTopWidth: 1, borderColor: c.border, paddingTop: space.sm, gap: space.sm },
+  note: { flex: 1, fontSize: font.small, lineHeight: 20 },
+}));

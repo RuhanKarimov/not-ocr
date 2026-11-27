@@ -1,7 +1,8 @@
 // Ders (kitap) ekranı = içindekiler: bölümler sırayla, sayfalar kitap boyunca numaralı.
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Btn, Chip, ui } from '../components/ui';
+import { Pressable, Text, View } from 'react-native';
+import { Btn, Card, Chip, EmptyState, Field, Header, IconBtn, ItemRow, Row, Screen, useStyles } from '../components/ui';
 import { useLibrary } from '../library/LibraryContext';
 import {
   addSection,
@@ -16,9 +17,13 @@ import {
   renameSection,
 } from '../library/model';
 import type { Navigate } from '../navigation';
+import { font, icon, makeStyles, radius, space, useNarrow, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
 
 export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navigate }) {
+  const s = useStyles();
+  const bs = useLocal();
+  const { c } = useTheme();
   const { lib, update } = useLibrary();
   const book = lib.books.find((b) => b.id === bookId);
   const [newSection, setNewSection] = useState('');
@@ -26,13 +31,18 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
   const [editTitle, setEditTitle] = useState('');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [moving, setMoving] = useState<string | null>(null); // taşınan sayfa id
+  const [menuFor, setMenuFor] = useState<string | null>(null); // dar ekranda işlemleri açık sayfa
+  const narrow = useNarrow();
 
   if (!book) {
     return (
-      <View style={[ui.root, ui.container]}>
-        <Text>Ders bulunamadı.</Text>
-        <Btn label="‹ Dersler" onPress={() => nav({ name: 'library' })} />
-      </View>
+      <Screen>
+        <EmptyState
+          icon="alert-circle-outline"
+          title="Ders bulunamadı"
+          action={<Btn label="Derslere dön" onPress={() => nav({ name: 'library' })} />}
+        />
+      </Screen>
     );
   }
 
@@ -45,17 +55,19 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
     setEditing(id);
     setEditTitle(title);
   };
-  const titleEditor = (
-    <View style={ui.rowCenter}>
-      <TextInput
-        style={[ui.input, { flex: 1 }]}
+  const titleEditor = (label: string) => (
+    <Row wrap={false}>
+      <Field
+        style={{ flex: 1 }}
         value={editTitle}
         onChangeText={setEditTitle}
         autoFocus
         onSubmitEditing={saveTitle}
+        accessibilityLabel={label}
       />
-      <Btn small label="Kaydet" onPress={saveTitle} />
-    </View>
+      <Btn small variant="primary" label="Kaydet" onPress={saveTitle} />
+      <IconBtn icon="close" label="Vazgeç" onPress={() => setEditing(null)} />
+    </Row>
   );
 
   const createSection = () => {
@@ -65,154 +77,252 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
   };
 
   let pageNo = 0; // kitap boyunca sayfa numarası
+  const total = bookPageCount(book);
 
   return (
-    <ScrollView style={ui.root} contentContainerStyle={ui.container}>
-      <Pressable onPress={() => nav({ name: 'library' })}>
-        <Text style={ui.link}>‹ Dersler</Text>
-      </Pressable>
+    <Screen>
       {editing === 'book' ? (
-        titleEditor
+        titleEditor('Ders adı')
       ) : (
-        <View style={ui.rowCenter}>
-          <Text style={[ui.title, { flexShrink: 1 }]}>📘 {book.title}</Text>
-          <Btn small label="✏️" onPress={() => startEdit('book', book.title)} />
-        </View>
+        <Header
+          back={{ label: 'Dersler', onPress: () => nav({ name: 'library' }) }}
+          title={book.title}
+          subtitle={`${book.sections.length} bölüm · ${total} sayfa`}
+          right={<IconBtn icon="create-outline" label="Ders adını değiştir" onPress={() => startEdit('book', book.title)} />}
+        />
       )}
-      <Text style={ui.subtitle}>
-        {book.sections.length} bölüm · {bookPageCount(book)} sayfa
-      </Text>
 
-      {book.sections.map((s, si) => {
-        const isCollapsed = collapsed[s.id];
+      {book.sections.map((sec, si) => {
+        const isCollapsed = collapsed[sec.id];
         const firstNo = pageNo + 1;
-        pageNo += s.pageIds.length;
+        pageNo += sec.pageIds.length;
+        const range =
+          sec.pageIds.length === 0
+            ? 'boş'
+            : sec.pageIds.length === 1
+              ? `s. ${firstNo}`
+              : `s. ${firstNo}–${firstNo + sec.pageIds.length - 1}`;
         return (
-          <View key={s.id} style={ui.card}>
-            {editing === s.id ? (
-              titleEditor
-            ) : (
-              <Pressable onPress={() => setCollapsed((c) => ({ ...c, [s.id]: !c[s.id] }))}>
-                <Text style={{ fontSize: 17, fontWeight: '700' }}>
-                  {isCollapsed ? '▸' : '▾'} {si + 1}. {s.title}
-                </Text>
-                <Text style={ui.hint}>
-                  {s.pageIds.length} sayfa
-                  {s.pageIds.length === 1 && ` · s. ${firstNo}`}
-                  {s.pageIds.length > 1 && ` · s. ${firstNo}–${firstNo + s.pageIds.length - 1}`}
-                </Text>
-              </Pressable>
-            )}
-            <View style={ui.row}>
-              <Btn
-                small
-                primary
-                label="+ Sayfa ekle"
-                onPress={() => nav({ name: 'import', bookId: book.id, sectionId: s.id })}
-              />
-              <Btn small label="▲" disabled={si === 0} onPress={() => update((l) => moveSection(l, book.id, s.id, -1))} />
-              <Btn
-                small
-                label="▼"
-                disabled={si === book.sections.length - 1}
-                onPress={() => update((l) => moveSection(l, book.id, s.id, 1))}
-              />
-              <Btn small label="✏️ Adı" onPress={() => startEdit(s.id, s.title)} />
-              {book.sections.length > 1 && (
-                <Btn
-                  small
-                  danger
-                  label="Sil"
-                  onPress={async () => {
-                    const ok = await confirmAsync(
-                      `"${s.title}" bölümü ve içindeki ${s.pageIds.length} sayfa kalıcı olarak silinsin mi?`
-                    );
-                    if (ok) update((l) => deleteSection(l, book.id, s.id));
-                  }}
+          <Card key={sec.id} style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
+            {/* Bölüm başlığı */}
+            <View style={bs.sectionHead}>
+              {editing === sec.id ? (
+                titleEditor('Bölüm adı')
+              ) : (
+                <ItemRow
+                  main={
+                  <Pressable
+                    onPress={() => setCollapsed((x) => ({ ...x, [sec.id]: !x[sec.id] }))}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: !isCollapsed }}
+                    accessibilityLabel={`${si + 1}. bölüm ${sec.title}, ${sec.pageIds.length} sayfa`}
+                    style={bs.sectionTitleBtn}
+                  >
+                    <Ionicons name={isCollapsed ? 'chevron-forward' : 'chevron-down'} size={icon.md} color={c.textMuted} />
+                    <View style={bs.secNo}>
+                      <Text style={bs.secNoText}>{si + 1}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.h3} numberOfLines={2}>
+                        {sec.title}
+                      </Text>
+                      <Text style={s.caption}>
+                        {sec.pageIds.length} sayfa · {range}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  }
+                  actions={
+                  <>
+                  <IconBtn
+                    icon="chevron-up"
+                    label="Bölümü yukarı taşı"
+                    disabled={si === 0}
+                    onPress={() => update((l) => moveSection(l, book.id, sec.id, -1))}
+                  />
+                  <IconBtn
+                    icon="chevron-down"
+                    label="Bölümü aşağı taşı"
+                    disabled={si === book.sections.length - 1}
+                    onPress={() => update((l) => moveSection(l, book.id, sec.id, 1))}
+                  />
+                  <IconBtn icon="create-outline" label="Bölüm adını değiştir" onPress={() => startEdit(sec.id, sec.title)} />
+                  {book.sections.length > 1 && (
+                    <IconBtn
+                      icon="trash-outline"
+                      tone="danger"
+                      label="Bölümü sil"
+                      onPress={async () => {
+                        if (await confirmAsync(`"${sec.title}" bölümü ve içindeki ${sec.pageIds.length} sayfa kalıcı olarak silinsin mi?`))
+                          update((l) => deleteSection(l, book.id, sec.id));
+                      }}
+                    />
+                  )}
+                  </>
+                  }
                 />
               )}
             </View>
 
-            {!isCollapsed &&
-              s.pageIds.map((pid, pi) => {
-                const no = firstNo + pi;
-                const p = lib.pages[pid];
-                if (!p) return null;
-                return (
-                  <View key={pid} style={{ borderTopWidth: 1, borderColor: '#eee', paddingTop: 6, gap: 4 }}>
-                    <Pressable onPress={() => nav({ name: 'page', pageId: pid })}>
-                      <Text numberOfLines={1}>
-                        <Text style={{ color: '#888' }}>s. {no} · </Text>
-                        {pageTitle(p)}
-                      </Text>
-                    </Pressable>
-                    <View style={ui.row}>
-                      <Btn small label="Oku" onPress={() => nav({ name: 'page', pageId: pid })} />
-                      <Btn small label="▲" disabled={pi === 0} onPress={() => update((l) => movePage(l, pid, -1))} />
-                      <Btn
-                        small
-                        label="▼"
-                        disabled={pi === s.pageIds.length - 1}
+            {/* Sayfalar */}
+            {!isCollapsed && (
+              <View>
+                {sec.pageIds.map((pid, pi) => {
+                  const p = lib.pages[pid];
+                  if (!p) return null;
+                  const no = firstNo + pi;
+                  const pageActions = (
+                    <>
+                      <IconBtn icon="arrow-up" label="Sayfayı yukarı taşı" disabled={pi === 0} onPress={() => update((l) => movePage(l, pid, -1))} />
+                      <IconBtn
+                        icon="arrow-down"
+                        label="Sayfayı aşağı taşı"
+                        disabled={pi === sec.pageIds.length - 1}
                         onPress={() => update((l) => movePage(l, pid, 1))}
                       />
-                      <Btn small label="Taşı…" onPress={() => setMoving(moving === pid ? null : pid)} />
-                      <Btn
-                        small
-                        danger
-                        label="Sil"
+                      <IconBtn
+                        icon="swap-horizontal"
+                        label="Başka bölüme taşı"
+                        tone={moving === pid ? 'primary' : 'default'}
+                        onPress={() => setMoving(moving === pid ? null : pid)}
+                      />
+                      <IconBtn
+                        icon="trash-outline"
+                        tone="danger"
+                        label="Sayfayı sil"
                         onPress={async () => {
                           if (await confirmAsync(`"${pageTitle(p)}" sayfası kalıcı olarak silinsin mi?`))
                             update((l) => deletePage(l, pid));
                         }}
                       />
-                    </View>
-                    {moving === pid && (
-                      <View style={[ui.card, { backgroundColor: '#f7f9ff' }]}>
-                        <Text style={ui.hint}>Hangi bölüme taşınsın? (hedefin sonuna eklenir)</Text>
-                        {lib.books.map((tb) => (
-                          <View key={tb.id} style={{ gap: 4 }}>
-                            <Text style={{ fontWeight: '600' }}>{tb.title}</Text>
-                            <View style={ui.row}>
-                              {tb.sections.map((ts) => (
-                                <Chip
-                                  key={ts.id}
-                                  small
-                                  label={ts.title}
-                                  active={tb.id === book.id && ts.id === s.id}
-                                  onPress={() => {
-                                    update((l) => movePageTo(l, pid, tb.id, ts.id));
-                                    setMoving(null);
-                                  }}
-                                />
-                              ))}
+                    </>
+                  );
+                  return (
+                    <View key={pid} style={bs.pageRowWrap}>
+                      <Row wrap={false}>
+                        <Pressable
+                          onPress={() => nav({ name: 'page', pageId: pid })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Sayfa ${no}: ${pageTitle(p)}, oku`}
+                          style={({ hovered, pressed }: any) => [bs.pageRow, (hovered || pressed) && bs.pageRowHover]}
+                        >
+                          <Text style={bs.pageNo}>{no}</Text>
+                          <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>
+                            {pageTitle(p)}
+                          </Text>
+                          {p.imageId && <Ionicons name="image-outline" size={icon.sm} color={c.textMuted} />}
+                        </Pressable>
+                        {narrow ? (
+                          <IconBtn
+                            icon="ellipsis-horizontal"
+                            label="Sayfa işlemleri"
+                            tone={menuFor === pid ? 'primary' : 'default'}
+                            onPress={() => {
+                              setMenuFor(menuFor === pid ? null : pid);
+                              if (moving === pid) setMoving(null);
+                            }}
+                          />
+                        ) : (
+                          pageActions
+                        )}
+                      </Row>
+                      {narrow && menuFor === pid && <Row style={{ justifyContent: 'flex-end' }}>{pageActions}</Row>}
+                      {moving === pid && (
+                        <View style={bs.movePanel}>
+                          <Text style={s.caption}>Hangi bölüme taşınsın? (hedefin sonuna eklenir)</Text>
+                          {lib.books.map((tb) => (
+                            <View key={tb.id} style={{ gap: space.xs }}>
+                              <Text style={s.label}>{tb.title}</Text>
+                              <Row>
+                                {tb.sections.map((ts) => (
+                                  <Chip
+                                    key={ts.id}
+                                    small
+                                    label={ts.title}
+                                    active={tb.id === book.id && ts.id === sec.id}
+                                    onPress={() => {
+                                      update((l) => movePageTo(l, pid, tb.id, ts.id));
+                                      setMoving(null);
+                                    }}
+                                  />
+                                ))}
+                              </Row>
                             </View>
-                          </View>
-                        ))}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            {!isCollapsed && !s.pageIds.length && (
-              <Text style={ui.hint}>Bu bölümde henüz sayfa yok.</Text>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+                {!sec.pageIds.length && (
+                  <Text style={[s.caption, { paddingHorizontal: space.lg, paddingTop: space.md }]}>
+                    Bu bölümde henüz sayfa yok.
+                  </Text>
+                )}
+                <View style={{ padding: space.md }}>
+                  <Btn
+                    small
+                    variant="ghost"
+                    icon="add"
+                    label="Bu bölüme sayfa ekle"
+                    onPress={() => nav({ name: 'import', bookId: book.id, sectionId: sec.id })}
+                  />
+                </View>
+              </View>
             )}
-          </View>
+          </Card>
         );
       })}
 
-      <View style={ui.card}>
-        <Text style={ui.label}>Yeni bölüm (konu başlığı)</Text>
-        <View style={ui.rowCenter}>
-          <TextInput
-            style={[ui.input, { flex: 1 }]}
+      <Card>
+        <Text style={s.label}>Yeni bölüm (konu başlığı)</Text>
+        <Row wrap={false}>
+          <Field
+            style={{ flex: 1 }}
             value={newSection}
             onChangeText={setNewSection}
             placeholder="ör. 3. Hücre Bölünmesi"
             onSubmitEditing={createSection}
+            accessibilityLabel="Yeni bölüm adı"
           />
-          <Btn label="+ Ekle" onPress={createSection} disabled={!newSection.trim()} />
-        </View>
-      </View>
-    </ScrollView>
+          <Btn icon="add" label="Ekle" onPress={createSection} disabled={!newSection.trim()} />
+        </Row>
+      </Card>
+    </Screen>
   );
 }
+
+const useLocal = makeStyles((c) => ({
+  sectionHead: { padding: space.md, backgroundColor: c.cardAlt, borderBottomWidth: 1, borderColor: c.border },
+  sectionTitleBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
+  secNo: {
+    minWidth: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    backgroundColor: c.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  secNoText: { color: c.onPrimary, fontWeight: '700', fontSize: font.small },
+  pageRowWrap: { paddingHorizontal: space.sm, borderBottomWidth: 1, borderColor: c.border },
+  pageRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 48,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.sm,
+  },
+  pageRowHover: { backgroundColor: c.primarySoft },
+  pageNo: { minWidth: 28, color: c.textMuted, fontSize: font.small, fontVariant: ['tabular-nums'] },
+  movePanel: {
+    margin: space.sm,
+    marginTop: 0,
+    padding: space.md,
+    gap: space.sm,
+    borderRadius: radius.sm,
+    backgroundColor: c.primarySoft,
+  },
+}));

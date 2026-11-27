@@ -1,15 +1,18 @@
 // Sayfa okuma: kitap gibi önceki/sonraki, kelimeye dokununca anlam, asıl fotoğraf, metni düzenleme.
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Image, Text, TextInput, View } from 'react-native';
 import { TappableText, WordPanel } from '../components/TappableText';
-import { Btn, ui } from '../components/ui';
+import { Btn, Card, EmptyState, Header, Row, Screen, useStyles } from '../components/ui';
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { imageUri } from '../library/db';
 import { useLibrary } from '../library/LibraryContext';
 import { bookPageOrder, locatePage, updatePage } from '../library/model';
 import type { Navigate } from '../navigation';
+import { MAX_WIDTH, makeStyles, space } from '../theme';
 
 export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navigate }) {
+  const s = useStyles();
+  const ps = useLocal();
   const { lib, update } = useLibrary();
   const page = lib.pages[pageId];
   const loc = locatePage(lib, pageId);
@@ -30,10 +33,13 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
 
   if (!page || !loc) {
     return (
-      <View style={[ui.root, ui.container]}>
-        <Text>Sayfa bulunamadı.</Text>
-        <Btn label="‹ Dersler" onPress={() => nav({ name: 'library' })} />
-      </View>
+      <Screen>
+        <EmptyState
+          icon="alert-circle-outline"
+          title="Sayfa bulunamadı"
+          action={<Btn label="Derslere dön" onPress={() => nav({ name: 'library' })} />}
+        />
+      </Screen>
     );
   }
 
@@ -42,98 +48,126 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const prev = order[idx - 1];
   const next = order[idx + 1];
   const go = (id?: string) => id && nav({ name: 'page', pageId: id });
+  const secNo = loc.book.sections.indexOf(loc.section) + 1;
 
   const saveEdit = () => {
     update((l) => updatePage(l, pageId, { text: draft }));
     setEditing(false);
   };
 
-  const pager = (
-    <View style={[ui.rowCenter, { justifyContent: 'space-between' }]}>
-      <Btn small label="‹ Önceki" disabled={!prev} onPress={() => go(prev)} />
-      <Text style={ui.hint}>
-        Sayfa {idx + 1} / {order.length}
-      </Text>
-      <Btn small label="Sonraki ›" disabled={!next} onPress={() => go(next)} />
-    </View>
-  );
-
-  return (
-    <View style={ui.root}>
-      <ScrollView style={ui.root} contentContainerStyle={ui.container}>
-        <Pressable onPress={() => nav({ name: 'book', bookId: loc.book.id })}>
-          <Text style={ui.link}>‹ {loc.book.title} (içindekiler)</Text>
-        </Pressable>
-        <Text style={{ fontSize: 15, color: '#555' }}>
-          {loc.book.sections.indexOf(loc.section) + 1}. {loc.section.title}
-        </Text>
-        {pager}
-
-        <View style={ui.card}>
-          <View style={ui.row}>
-            {editing ? (
-              <>
-                <Btn small primary label="Kaydet" onPress={saveEdit} />
-                <Btn small label="Vazgeç" onPress={() => setEditing(false)} />
-              </>
-            ) : (
-              <Btn
-                small
-                label="✏️ Düzenle"
-                onPress={() => {
-                  closeLookup();
-                  setDraft(page.text);
-                  setEditing(true);
-                }}
-              />
-            )}
-            {!!page.imageId && (
-              <Btn
-                small
-                label={showImage ? 'Fotoğrafı gizle' : '🖼 Fotoğrafı göster'}
-                onPress={() => setShowImage((x) => !x)}
-              />
-            )}
-          </View>
-
-          {showImage && !!img && (
-            <Image source={{ uri: img }} style={{ width: '100%', height: 480 }} resizeMode="contain" />
-          )}
-
-          {editing ? (
-            <TextInput style={ui.textArea} multiline value={draft} onChangeText={setDraft} />
-          ) : page.text ? (
-            <View style={ui.readBox}>
-              <TappableText
-                text={page.text}
-                selectedStart={lookup?.itemId === pageId ? lookup.start : undefined}
-                onWord={(w, start) => lookupWord(pageId, page.text, w, start)}
-              />
-            </View>
-          ) : (
-            <Text style={ui.hint}>Bu sayfada metin yok.</Text>
-          )}
-          <Text style={ui.hint}>
-            Kaynak: {page.sourceName}
-            {page.engine ? ` · ${page.engine}` : ''}
-            {page.confidence != null ? ` · güven %${Math.round(page.confidence)}` : ''}
-          </Text>
-        </View>
-
-        {pager}
-        {lookup && <View style={{ height: 180 }} />}
-      </ScrollView>
-
-      {lookup && (
-        <View style={ui.sheet}>
+  // Alt çubuk: sayfa çevirme her zaman görünür; kelime kartı açıksa onun üstünde durur
+  const footer = (
+    <View style={s.sheetWrap}>
+      <View style={[s.sheet, { gap: space.sm }]}>
+        {lookup && (
           <WordPanel
             lookup={lookup}
             onClose={closeLookup}
             onRetry={() => lookupWord(pageId, page.text, lookup.word, lookup.start)}
             pageId={pageId}
           />
+        )}
+        <View style={ps.pager}>
+          <Btn small icon="chevron-back" label="Önceki" disabled={!prev} onPress={() => go(prev)} />
+          <Text style={s.caption} accessibilityLiveRegion="polite">
+            Sayfa {idx + 1} / {order.length}
+          </Text>
+          <Btn small iconRight="chevron-forward" label="Sonraki" disabled={!next} onPress={() => go(next)} />
         </View>
-      )}
+      </View>
     </View>
   );
+
+  return (
+    <Screen footer={footer}>
+      <Header
+        back={{ label: loc.book.title, onPress: () => nav({ name: 'book', bookId: loc.book.id }) }}
+        title={`${secNo}. ${loc.section.title}`}
+        subtitle={`Sayfa ${idx + 1} · ${page.sourceName}${page.confidence != null ? ` · OCR güveni %${Math.round(page.confidence)}` : ''}`}
+      />
+
+      <Row>
+        {editing ? (
+          <>
+            <Btn small variant="primary" icon="checkmark" label="Kaydet" onPress={saveEdit} />
+            <Btn small label="Vazgeç" onPress={() => setEditing(false)} />
+          </>
+        ) : (
+          <Btn
+            small
+            icon="create-outline"
+            label="Düzenle"
+            onPress={() => {
+              closeLookup();
+              setDraft(page.text);
+              setEditing(true);
+            }}
+          />
+        )}
+        {!!page.imageId && (
+          <Btn
+            small
+            icon={showImage ? 'eye-off-outline' : 'image-outline'}
+            label={showImage ? 'Fotoğrafı gizle' : 'Fotoğrafı göster'}
+            onPress={() => setShowImage((x) => !x)}
+          />
+        )}
+      </Row>
+
+      {showImage && !!img && (
+        <Card style={{ padding: space.sm }}>
+          <Image
+            source={{ uri: img }}
+            style={{ width: '100%', aspectRatio: 0.75 }}
+            resizeMode="contain"
+            accessibilityLabel="Sayfanın asıl fotoğrafı"
+          />
+        </Card>
+      )}
+
+      {editing ? (
+        <TextInput style={s.textArea} multiline value={draft} onChangeText={setDraft} accessibilityLabel="Sayfa metni" />
+      ) : page.text ? (
+        <Card style={ps.paper}>
+          <TappableText
+            reading
+            text={page.text}
+            selectedStart={lookup?.itemId === pageId ? lookup.start : undefined}
+            onWord={(w, start) => lookupWord(pageId, page.text, w, start)}
+          />
+        </Card>
+      ) : (
+        <EmptyState icon="document-outline" title="Bu sayfada metin yok" text="Düzenle ile metin ekleyebilirsin." />
+      )}
+
+      {!editing && !!page.text && (
+        <Text style={[s.caption, { textAlign: 'center' }]}>
+          Anlamını görmek için bir kelimeye dokun. Altı noktalı kelimeler sözlüğünde.
+        </Text>
+      )}
+      {/* alttaki sabit çubuk ve kart içeriği örtmesin */}
+      <View style={{ height: lookup ? 260 : 72 }} />
+    </Screen>
+  );
 }
+
+const useLocal = makeStyles((c) => ({
+  paper: { paddingVertical: space.xl, paddingHorizontal: space.xl },
+  pager: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 12,
+    padding: space.xs,
+    paddingHorizontal: space.sm,
+    maxWidth: MAX_WIDTH,
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+}));

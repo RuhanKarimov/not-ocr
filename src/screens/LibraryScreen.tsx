@@ -1,14 +1,19 @@
-// Kütüphane: dersler (kitaplar) listesi.
+// Ana ekran: dersler (kitaplar) listesi.
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Btn, ui } from '../components/ui';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Badge, Btn, Card, EmptyState, Field, Header, IconBtn, ItemRow, Row, Screen, useStyles } from '../components/ui';
 import { useLibrary } from '../library/LibraryContext';
 import { addBook, bookPageCount, deleteBook, moveBook, renameBook } from '../library/model';
 import type { Navigate } from '../navigation';
+import { makeStyles, radius, space, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
 import { useVocab } from '../vocab/VocabContext';
 
 export default function LibraryScreen({ nav }: { nav: Navigate }) {
+  const s = useStyles();
+  const ls = useLocal();
+  const { c } = useTheme();
   const { lib, ready, saveError, update } = useLibrary();
   const { vocab } = useVocab();
   const learningCount = Object.values(vocab.entries).filter((e) => e.status === 'learning').length;
@@ -21,107 +26,143 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
     update((l) => addBook(l, newTitle)[0]);
     setNewTitle('');
   };
+  const saveRename = (id: string) => {
+    update((l) => renameBook(l, id, editTitle));
+    setEditing(null);
+  };
 
   return (
-    <ScrollView style={ui.root} contentContainerStyle={ui.container}>
-      <Text style={ui.title}>Ders notlarım</Text>
-      <Text style={ui.subtitle}>Her ders bir kitap; içinde konu bölümleri ve sayfalar.</Text>
-      {!!saveError && <Text style={ui.error}>{saveError}</Text>}
+    <Screen>
+      <Header title="Ders notlarım" subtitle="Her ders bir kitap: konu bölümleri ve sayfalar." />
+      {!!saveError && <Text style={s.error}>{saveError}</Text>}
 
-      <View style={ui.row}>
-        <Btn primary label="📷 Not ekle (fotoğraf / PDF)" onPress={() => nav({ name: 'import' })} />
-        <Btn label={`📖 Sözlüğüm (${learningCount})`} onPress={() => nav({ name: 'vocab' })} />
-      </View>
+      <Row>
+        <Btn variant="primary" icon="add-circle-outline" label="Not ekle" onPress={() => nav({ name: 'import' })} />
+        <Btn
+          icon="book-outline"
+          label={learningCount ? `Sözlüğüm · ${learningCount}` : 'Sözlüğüm'}
+          accessibilityLabel={`Sözlüğüm, öğrenmekte olduğun ${learningCount} kelime`}
+          onPress={() => nav({ name: 'vocab' })}
+        />
+      </Row>
 
       {!ready ? (
-        <ActivityIndicator />
+        <ActivityIndicator color={c.primary} />
       ) : lib.books.length === 0 ? (
-        <Text style={ui.hint}>Henüz ders yok. Aşağıdan ilk dersini ekle.</Text>
+        <Card>
+          <EmptyState
+            icon="library-outline"
+            title="Henüz ders yok"
+            text="Aşağıdan ilk dersini ekle, sonra içine konu bölümleri ve sayfalar koy."
+          />
+        </Card>
       ) : (
-        lib.books.map((b, i) => {
-          const count = bookPageCount(b);
-          return (
-            <View key={b.id} style={ui.card}>
-              {editing === b.id ? (
-                <View style={ui.rowCenter}>
-                  <TextInput
-                    style={[ui.input, { flex: 1 }]}
-                    value={editTitle}
-                    onChangeText={setEditTitle}
-                    autoFocus
-                    onSubmitEditing={() => {
-                      update((l) => renameBook(l, b.id, editTitle));
-                      setEditing(null);
-                    }}
+        <View style={{ gap: space.md }}>
+          {lib.books.map((b, i) => {
+            const count = bookPageCount(b);
+            return (
+              <Card key={b.id} style={{ padding: space.md }}>
+                {editing === b.id ? (
+                  <Row wrap={false}>
+                    <Field
+                      style={{ flex: 1 }}
+                      value={editTitle}
+                      onChangeText={setEditTitle}
+                      autoFocus
+                      onSubmitEditing={() => saveRename(b.id)}
+                      accessibilityLabel="Ders adı"
+                    />
+                    <Btn small variant="primary" label="Kaydet" onPress={() => saveRename(b.id)} />
+                    <IconBtn icon="close" label="Vazgeç" onPress={() => setEditing(null)} />
+                  </Row>
+                ) : (
+                  <ItemRow
+                    main={
+                    <Pressable
+                      onPress={() => nav({ name: 'book', bookId: b.id })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${b.title} dersini aç, ${b.sections.length} bölüm, ${count} sayfa`}
+                      style={({ pressed, hovered }: any) => [
+                        ls.bookMain,
+                        (hovered || pressed) && { opacity: 0.8 },
+                      ]}
+                    >
+                      <View style={ls.bookIcon}>
+                        <Ionicons name="book" size={22} color={c.primary} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={s.h3} numberOfLines={2}>
+                          {b.title}
+                        </Text>
+                        <Row>
+                          <Badge label={`${b.sections.length} bölüm`} />
+                          <Badge label={`${count} sayfa`} tone={count ? 'primary' : 'muted'} />
+                        </Row>
+                      </View>
+                    </Pressable>
+                    }
+                    actions={
+                    <>
+                    <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
+                    <IconBtn
+                      icon="chevron-down"
+                      label="Aşağı taşı"
+                      disabled={i === lib.books.length - 1}
+                      onPress={() => update((l) => moveBook(l, b.id, 1))}
+                    />
+                    <IconBtn
+                      icon="create-outline"
+                      label="Adını değiştir"
+                      onPress={() => {
+                        setEditing(b.id);
+                        setEditTitle(b.title);
+                      }}
+                    />
+                    <IconBtn
+                      icon="trash-outline"
+                      tone="danger"
+                      label="Dersi sil"
+                      onPress={async () => {
+                        if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`))
+                          update((l) => deleteBook(l, b.id));
+                      }}
+                    />
+                    </>
+                    }
                   />
-                  <Btn
-                    small
-                    label="Kaydet"
-                    onPress={() => {
-                      update((l) => renameBook(l, b.id, editTitle));
-                      setEditing(null);
-                    }}
-                  />
-                </View>
-              ) : (
-                <Pressable onPress={() => nav({ name: 'book', bookId: b.id })}>
-                  <Text style={{ fontSize: 18, fontWeight: '700' }}>📘 {b.title}</Text>
-                  <Text style={ui.hint}>
-                    {b.sections.length} bölüm · {count} sayfa
-                  </Text>
-                </Pressable>
-              )}
-              <View style={ui.row}>
-                <Btn small label="Aç" onPress={() => nav({ name: 'book', bookId: b.id })} />
-                <Btn small label="▲" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
-                <Btn
-                  small
-                  label="▼"
-                  disabled={i === lib.books.length - 1}
-                  onPress={() => update((l) => moveBook(l, b.id, 1))}
-                />
-                <Btn
-                  small
-                  label="✏️ Adını değiştir"
-                  onPress={() => {
-                    setEditing(b.id);
-                    setEditTitle(b.title);
-                  }}
-                />
-                <Btn
-                  small
-                  danger
-                  label="Sil"
-                  onPress={async () => {
-                    const ok = await confirmAsync(
-                      `"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`
-                    );
-                    if (ok) update((l) => deleteBook(l, b.id));
-                  }}
-                />
-              </View>
-            </View>
-          );
-        })
+                )}
+              </Card>
+            );
+          })}
+        </View>
       )}
 
-      <View style={ui.card}>
-        <Text style={ui.label}>Yeni ders</Text>
-        <View style={ui.rowCenter}>
-          <TextInput
-            style={[ui.input, { flex: 1 }]}
+      <Card>
+        <Text style={s.label}>Yeni ders</Text>
+        <Row wrap={false}>
+          <Field
+            style={{ flex: 1 }}
             value={newTitle}
             onChangeText={setNewTitle}
             placeholder="ör. Biyoloji 101"
             onSubmitEditing={create}
+            accessibilityLabel="Yeni ders adı"
           />
-          <Btn label="+ Ekle" onPress={create} disabled={!newTitle.trim()} />
-        </View>
-      </View>
-
-      <Pressable onPress={() => nav({ name: 'import' })}>
-        <Text style={[ui.hint, ui.link]}>⚙️ OCR ayarları ve sunucu durumu: "Not ekle" ekranında</Text>
-      </Pressable>
-    </ScrollView>
+          <Btn icon="add" label="Ekle" onPress={create} disabled={!newTitle.trim()} />
+        </Row>
+      </Card>
+    </Screen>
   );
 }
+
+const useLocal = makeStyles((c) => ({
+  bookMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  bookIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.sm,
+    backgroundColor: c.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+}));

@@ -1,9 +1,11 @@
 // Sözlüğüm: kaydedilen kelimeler; her kelimenin anlamları ve görüldüğü cümleler.
+import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Btn, Chip, ui } from '../components/ui';
+import { Pressable, Text, View } from 'react-native';
+import { Badge, Btn, Card, Chip, EmptyState, Field, Header, IconBtn, Row, Screen, useStyles } from '../components/ui';
 import { useLibrary } from '../library/LibraryContext';
 import type { Navigate } from '../navigation';
+import { font, icon, makeStyles, radius, readingFont, space, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
 import { deleteEntry, deleteSense, setStatus, type VocabEntry } from '../vocab/model';
 import { useVocab } from '../vocab/VocabContext';
@@ -25,6 +27,9 @@ function Highlight({ sentence, form }: { sentence: string; form: string }) {
 }
 
 export default function VocabScreen({ nav }: { nav: Navigate }) {
+  const s = useStyles();
+  const vs = useLocal();
+  const { c } = useTheme();
   const { vocab, update } = useVocab();
   const { lib } = useLibrary();
   const [filter, setFilter] = useState<Filter>('learning');
@@ -46,7 +51,7 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
           !term ||
           e.lemma.includes(term) ||
           e.forms.some((f) => f.includes(term)) ||
-          e.senses.some((s) => s.definition.toLowerCase().includes(term))
+          e.senses.some((x) => x.definition.toLowerCase().includes(term))
       )
       .sort((a, b) => (sort === 'az' ? a.lemma.localeCompare(b.lemma) : b.updatedAt - a.updatedAt));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -55,125 +60,172 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
   const source = (pageId?: string) => {
     if (!pageId || !lib.pages[pageId]) return null;
     for (const b of lib.books)
-      for (const s of b.sections)
-        if (s.pageIds.includes(pageId)) return `${b.title} › ${s.title}`;
+      for (const sec of b.sections) if (sec.pageIds.includes(pageId)) return `${b.title} › ${sec.title}`;
     return null;
   };
 
   const renderEntry = (e: VocabEntry) => {
     const isOpen = open === e.lemma;
-    const ctxCount = e.senses.reduce((n, s) => n + s.contexts.length, 0);
+    const ctxCount = e.senses.reduce((n, x) => n + x.contexts.length, 0);
     return (
-      <View key={e.lemma} style={ui.card}>
-        <Pressable onPress={() => setOpen(isOpen ? null : e.lemma)}>
-          <Text style={{ fontSize: 18, fontWeight: '700' }}>
-            {isOpen ? '▾' : '▸'} {e.lemma}{' '}
-            {e.status === 'known' && <Text style={{ color: '#26a269', fontSize: 14 }}>✓ öğrendim</Text>}
-          </Text>
-          <Text style={ui.hint}>
-            {e.senses.length} anlam · {ctxCount} cümle · {e.senses[0]?.definition}
-          </Text>
+      <Card key={e.lemma} style={{ padding: 0, gap: 0 }}>
+        <Pressable
+          onPress={() => setOpen(isOpen ? null : e.lemma)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
+          accessibilityLabel={`${e.lemma}, ${e.senses.length} anlam`}
+          style={({ hovered }: any) => [vs.entryHead, hovered && { backgroundColor: c.cardAlt }]}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Row>
+              <Text style={vs.lemma}>{e.lemma}</Text>
+              {e.status === 'known' && <Badge label="öğrendim" tone="success" />}
+            </Row>
+            <Text style={s.caption} numberOfLines={isOpen ? undefined : 1}>
+              {e.senses.length} anlam · {ctxCount} cümle · {e.senses[0]?.definition}
+            </Text>
+          </View>
+          <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={icon.md} color={c.textMuted} />
         </Pressable>
 
         {isOpen && (
-          <View style={{ gap: 10, marginTop: 6 }}>
-            {e.senses.map((s, i) => (
-              <View key={s.id} style={{ gap: 4, borderLeftWidth: 3, borderColor: '#1a73e8', paddingLeft: 8 }}>
-                <Text>
-                  <Text style={{ fontWeight: '700' }}>{i + 1}. </Text>
-                  <Text style={{ fontStyle: 'italic', color: '#666' }}>{s.partOfSpeech} </Text>
-                  {s.definition}
-                </Text>
-                <Text style={{ fontStyle: 'italic', color: '#444' }}>“{s.example}”</Text>
-                <Text style={ui.hint}>Notlarında gördüğün cümleler:</Text>
-                {s.contexts.map((c, ci) => {
-                  const src = source(c.pageId);
-                  return (
-                    <View key={ci} style={{ paddingLeft: 6 }}>
-                      <Text>
-                        • <Highlight sentence={c.sentence} form={c.form} />
-                      </Text>
-                      {src && (
-                        <Pressable onPress={() => nav({ name: 'page', pageId: c.pageId! })}>
-                          <Text style={[ui.hint, ui.link]}>↗ {src}</Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  );
-                })}
-                {e.senses.length > 1 && (
-                  <Pressable
-                    onPress={async () => {
-                      if (await confirmAsync(`"${e.lemma}" kelimesinin ${i + 1}. anlamı silinsin mi?`))
-                        update((v) => deleteSense(v, e.lemma, s.id));
-                    }}
-                  >
-                    <Text style={[ui.hint, { color: '#c01c28' }]}>Bu anlamı sil</Text>
-                  </Pressable>
-                )}
+          <View style={vs.entryBody}>
+            {e.senses.map((sense, i) => (
+              <View key={sense.id} style={vs.sense}>
+                <Row wrap={false} style={{ alignItems: 'flex-start' }}>
+                  <View style={vs.senseNo}>
+                    <Text style={vs.senseNoText}>{i + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1, gap: space.xs }}>
+                    <Row>
+                      <Badge label={sense.partOfSpeech} tone="primary" />
+                    </Row>
+                    <Text style={s.body}>{sense.definition}</Text>
+                    <Text style={vs.example}>“{sense.example}”</Text>
+                  </View>
+                  {e.senses.length > 1 && (
+                    <IconBtn
+                      icon="trash-outline"
+                      tone="danger"
+                      label={`${i + 1}. anlamı sil`}
+                      onPress={async () => {
+                        if (await confirmAsync(`"${e.lemma}" kelimesinin ${i + 1}. anlamı silinsin mi?`))
+                          update((v) => deleteSense(v, e.lemma, sense.id));
+                      }}
+                    />
+                  )}
+                </Row>
+                <View style={vs.contexts}>
+                  <Text style={s.caption}>Notlarında geçtiği cümleler</Text>
+                  {sense.contexts.map((ctx, ci) => {
+                    const src = source(ctx.pageId);
+                    return (
+                      <View key={ci} style={{ gap: 2 }}>
+                        <Text style={vs.ctxText}>
+                          <Highlight sentence={ctx.sentence} form={ctx.form} />
+                        </Text>
+                        {src && (
+                          <Pressable
+                            onPress={() => nav({ name: 'page', pageId: ctx.pageId! })}
+                            accessibilityRole="link"
+                            accessibilityLabel={`Sayfaya git: ${src}`}
+                            style={vs.srcLink}
+                            hitSlop={6}
+                          >
+                            <Ionicons name="open-outline" size={icon.sm} color={c.primary} />
+                            <Text style={[s.caption, s.link]}>{src}</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
             ))}
-            <View style={ui.row}>
+            <Row>
               <Btn
                 small
-                label={e.status === 'known' ? '↺ Tekrar öğren' : '✓ Öğrendim'}
-                onPress={() =>
-                  update((v) => setStatus(v, e.lemma, e.status === 'known' ? 'learning' : 'known'))
-                }
+                icon={e.status === 'known' ? 'refresh' : 'checkmark-done'}
+                label={e.status === 'known' ? 'Tekrar öğren' : 'Öğrendim'}
+                onPress={() => update((v) => setStatus(v, e.lemma, e.status === 'known' ? 'learning' : 'known'))}
               />
               <Btn
                 small
-                danger
+                variant="danger"
+                icon="trash-outline"
                 label="Kelimeyi sil"
                 onPress={async () => {
-                  if (await confirmAsync(`"${e.lemma}" sözlükten silinsin mi?`))
-                    update((v) => deleteEntry(v, e.lemma));
+                  if (await confirmAsync(`"${e.lemma}" sözlükten silinsin mi?`)) update((v) => deleteEntry(v, e.lemma));
                 }}
               />
-            </View>
+            </Row>
           </View>
         )}
-      </View>
+      </Card>
     );
   };
 
   return (
-    <ScrollView style={ui.root} contentContainerStyle={ui.container}>
-      <Pressable onPress={() => nav({ name: 'library' })}>
-        <Text style={ui.link}>‹ Dersler</Text>
-      </Pressable>
-      <Text style={ui.title}>📖 Sözlüğüm</Text>
-      <Text style={ui.subtitle}>
-        Okurken dokunduğun kelimeler. Bir kelime farklı cümlelerde farklı anlamlarda olabilir; her anlam
-        ayrı tutulur.
-      </Text>
+    <Screen>
+      <Header
+        back={{ label: 'Dersler', onPress: () => nav({ name: 'library' }) }}
+        title="Sözlüğüm"
+        subtitle="Okurken kaydettiğin kelimeler. Bir kelimenin her anlamı ayrı tutulur, altında notlarında geçtiği cümleler."
+      />
 
-      <View style={ui.row}>
-        <Chip label={`Öğreniyorum (${counts.learning})`} active={filter === 'learning'} onPress={() => setFilter('learning')} />
-        <Chip label={`Öğrendim (${counts.known})`} active={filter === 'known'} onPress={() => setFilter('known')} />
-        <Chip label={`Tümü (${all.length})`} active={filter === 'all'} onPress={() => setFilter('all')} />
-      </View>
-      <View style={ui.rowCenter}>
-        <TextInput
-          style={[ui.input, { flex: 1 }]}
+      <Row>
+        <Chip label={`Öğreniyorum · ${counts.learning}`} active={filter === 'learning'} onPress={() => setFilter('learning')} />
+        <Chip label={`Öğrendim · ${counts.known}`} active={filter === 'known'} onPress={() => setFilter('known')} />
+        <Chip label={`Tümü · ${all.length}`} active={filter === 'all'} onPress={() => setFilter('all')} />
+      </Row>
+      <Row wrap={false}>
+        <Field
+          style={{ flex: 1 }}
+          icon="search"
           value={q}
           onChangeText={setQ}
           placeholder="Kelime ya da tanımda ara"
           autoCapitalize="none"
+          accessibilityLabel="Sözlükte ara"
         />
-        <Chip small label="Son eklenen" active={sort === 'recent'} onPress={() => setSort('recent')} />
+        <Chip small label="Yeni" active={sort === 'recent'} onPress={() => setSort('recent')} />
         <Chip small label="A–Z" active={sort === 'az'} onPress={() => setSort('az')} />
-      </View>
+      </Row>
 
       {all.length === 0 ? (
-        <Text style={ui.hint}>
-          Sözlüğün boş. Bir sayfayı okurken kelimeye dokun, anlam kartında "＋ Sözlüğe ekle"ye bas.
-        </Text>
+        <Card>
+          <EmptyState
+            icon="book-outline"
+            title="Sözlüğün boş"
+            text='Bir sayfayı okurken kelimeye dokun, anlam kartında "Sözlüğe ekle"ye bas.'
+          />
+        </Card>
       ) : list.length === 0 ? (
-        <Text style={ui.hint}>Bu filtrede kelime yok.</Text>
+        <EmptyState icon="search-outline" title="Sonuç yok" text="Bu filtrede ya da aramada kelime yok." />
       ) : (
-        list.map(renderEntry)
+        <View style={{ gap: space.sm }}>{list.map(renderEntry)}</View>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
+
+const useLocal = makeStyles((c) => ({
+  entryHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, minHeight: 56 },
+  lemma: { fontSize: font.h3, fontWeight: '700', color: c.text, fontFamily: readingFont },
+  entryBody: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.lg },
+  sense: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderColor: c.border },
+  senseNo: {
+    width: 26,
+    height: 26,
+    borderRadius: radius.pill,
+    backgroundColor: c.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  senseNoText: { color: c.primary, fontWeight: '700', fontSize: font.small },
+  example: { fontSize: font.small, color: c.textMuted, fontStyle: 'italic', lineHeight: 20 },
+  contexts: { marginLeft: 34, padding: space.md, gap: space.sm, borderRadius: radius.sm, backgroundColor: c.cardAlt },
+  ctxText: { fontSize: font.small, color: c.text, lineHeight: 20, fontFamily: readingFont },
+  srcLink: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
+}));

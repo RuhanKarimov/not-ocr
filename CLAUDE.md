@@ -16,6 +16,12 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 - `src/api/client.ts` backend istemcisi + yetenekler; `src/dictionary/define.ts` kelime anlamı (backend → Claude Haiku) + önbellek; `src/components/TappableText.tsx` dokunulabilir metin + anlam kartı.
 - `src/ocr/image*.ts` ön işleme, `src/ocr/pdf*.ts` PDF (pdf.js CDN), `src/utils/text.ts` cleanText + tokenize, `src/utils/storage.ts` ayarlar.
 
+## Arayüz
+- Renk/boşluk/yazı `src/theme.ts`'ten (açık + koyu mod). Bileşende ham hex yazma; stiller `makeStyles((c) => ({...}))`.
+- Ortak parçalar `src/components/ui.tsx`: Screen, Header, Card, Btn, IconBtn, Chip, Field, Toggle, Badge, EmptyState, Row, ItemRow (dar ekranda işlem ikonları alt satıra iner).
+- İkonlar `@expo/vector-icons` Ionicons; emoji ikon kullanma. Her ikon-butonun `label`'ı (erişilebilir ad) var, dokunma alanı ≥44.
+- Okuma metni serif (`readingFont`), içerik genişliği `MAX_WIDTH`. 375 px genişlikte kontrol et.
+
 ## Kurallar
 - Platforma özel kod: `x.web.ts` web'de, `x.ts` mobilde (Metro otomatik seçer). İkisi aynı dışa aktarımları sunmalı.
 - Tesseract.js ve pdf.js npm'den değil, sabit sürümlü CDN adresinden yüklenir (Metro bundling sorunları).
