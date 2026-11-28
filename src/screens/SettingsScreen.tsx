@@ -1,7 +1,7 @@
 // Ayarlar: görünüm (tema, vurgu rengi, okuma zemini, yazı boyutu), sunucu durumu, kısayollar.
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { apiBase, getCapabilities, type Capabilities } from '../api/client';
 import { Badge, Btn, Card, Header, IconBtn, Row, Screen, Segmented, useStyles } from '../components/ui';
 import type { Navigate } from '../navigation';
@@ -165,8 +165,8 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
         <Btn small variant="ghost" icon="options-outline" label="OCR ayarları (Not ekle ekranında)" onPress={() => nav({ name: 'import' })} />
       </Card>
 
-      {/* Kısayollar */}
-      <Card>
+      {/* Kısayollar (telefonda klavye yok) */}
+      {Platform.OS === 'web' && <Card>
         <Text style={s.h3} accessibilityRole="header">
           Klavye kısayolları (web)
         </Text>
@@ -182,7 +182,7 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
             <Text style={[s.body, { flex: 1 }]}>{d}</Text>
           </Row>
         ))}
-      </Card>
+      </Card>}
     </Screen>
   );
 }

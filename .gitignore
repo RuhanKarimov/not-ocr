@@ -44,3 +44,6 @@ yarn-error.*
 server/.dev.vars
 server/.wrangler/
 .dev.vars
+
+# Android derleme günlüğü
+.gradle-build.log

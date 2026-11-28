@@ -113,11 +113,12 @@ export function Screen(props: {
   // telefonda çentik / durum çubuğu altında kalmasın (web'de 0)
   const insets = useSafeAreaInsets();
   return (
-    <View style={s.screen}>
+    // boşluk dış kapta: kaydırılan içerik durum çubuğunun altına girmez
+    <View style={[s.screen, { paddingTop: insets.top }]}>
       <ScrollView
         ref={props.scrollRef as any}
         style={s.screen}
-        contentContainerStyle={[s.content, { paddingTop: space.xl + insets.top }, props.wide && { maxWidth: 1040 }]}
+        contentContainerStyle={[s.content, { paddingTop: space.xl }, props.wide && { maxWidth: 1040 }]}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         onScroll={props.onScrollY ? (e) => props.onScrollY!(e.nativeEvent.contentOffset.y) : undefined}
@@ -462,8 +463,8 @@ export function SectionTitle(props: { title: string; right?: React.ReactNode }) 
  */
 export function ItemRow(props: { main: React.ReactNode; actions: React.ReactNode }) {
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm }}>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 0 }}>{props.main}</View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.sm, rowGap: space.sm }}>
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 220, minWidth: 180 }}>{props.main}</View>
       <View style={{ flexDirection: 'row', marginLeft: 'auto' }}>{props.actions}</View>
     </View>
   );

@@ -1,4 +1,6 @@
-/** local: cihaz içi motor (web'de Tesseract, mobilde ileride ML Kit). cloud: Google Vision. */
+import { Platform } from 'react-native';
+
+/** local: cihaz içi motor (web'de Tesseract, mobilde ML Kit). cloud: Google Vision. */
 export type EngineId = 'local' | 'cloud';
 /** Gelişmiş: yönlendirmeyi elle ezmek için. 'route' = belge türüne göre otomatik. */
 export type EngineOverride = 'route' | EngineId;
@@ -54,7 +56,7 @@ export interface RoutedOcrResult extends OcrResult {
 }
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
-  local: 'Tesseract',
+  local: Platform.OS === 'web' ? 'Tesseract' : 'ML Kit',
   cloud: 'Google Vision',
 };
 

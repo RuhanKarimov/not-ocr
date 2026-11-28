@@ -19,10 +19,12 @@ neden sana bıraktığımı yazdım. Bakıp dönünce devam ederim.
 
 | # | Konu | Şu anki durum | Neden sana kaldı |
 |---|---|---|---|
-| 12 | **Uygulamayı telefonda/emülatörde çalıştırma** | Kod hazır, `android/` projesi oluşturulabiliyor (prebuild başarılı). Henüz derlenip bir cihazda açılmadı. | İki yol var: (a) Android telefonunu USB ile bağlayıp "USB hata ayıklama"yı açarsın, ben `npx expo run:android` ile kurarım; (b) Android emülatörü için sistem görüntüsü indiririm (~1,5 GB indirme, senin onayın gerekir). |
+| 12 | ~~Uygulamayı telefonda çalıştırma~~ | **Çözüldü:** geliştirme derlemesi Xiaomi telefona USB ile kuruldu (MIUI'de "USB üzerinden yükle" açık olmalı). Telefon Metro'ya ve sunucuya `adb reverse tcp:8081 tcp:8081` / `tcp:8787` ile bağlanıyor. ML Kit OCR çalışıyor. | — |
 | 13 | **Telefonun bilgisayardaki sunucuya erişmesi** | Sunucu sadece bu bilgisayardan erişilebilir (`localhost`). Telefon `http://<bilgisayar-ip>:8787` adresini kullanıyor (otomatik bulunuyor). | Sunucuyu yerel ağa açmak (`npx wrangler dev --ip 0.0.0.0`) aynı Wi-Fi'deki herkese açmak demek; API anahtarların o sunucuda. Ya bunu sen bilerek açarsın ya da sunucuyu Cloudflare'e yayına alırız (#9). Güvenlik denetimi bunu benim yapmamı engelledi, doğru da. |
 | 14 | **Paket kimliği** | `com.notocr.app` (geçici) | Mağazaya yüklendikten sonra değiştirilemez; kendi alan adın ya da adınla bir kimlik isteyebilirsin. |
 | 15 | **Mobilde PDF** | Yok (sadece web) | Telefonda PDF sayfasını görsele çevirmek ek bir yerel kütüphane gerektiriyor. Gerekli mi? |
+| 17 | ~~Klasör adındaki Türkçe karakterler~~ | **Çözüldü:** klasör `ingilizce_ogrenme_programi` olarak yeniden adlandırıldı. Derleme için Android Studio'nun Java 21'i kullanılıyor. | — |
+| 18 | ~~Windows 260 karakter yol sınırı~~ | **Çözüldü:** Windows'ta uzun yol desteği açıldı, SDK'daki ninja 1.13.2 ile değiştirildi (`cmake\3.22.1\bin`, eskisi `ninja-1.10.2.exe.bak`). | — |
 | 16 | **iOS** | Kod iOS'a uygun ama derleme için Mac ya da EAS (Expo bulut derleme) hesabı gerekiyor | Hesap ve maliyet kararı senin. |
 
 ## Önceki adımlardan kalanlar
