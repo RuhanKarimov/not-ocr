@@ -1,7 +1,20 @@
 // Backend (server/, Cloudflare Worker) istemcisi. API anahtarları sunucuda durur, burada yok.
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
-/** Ayarda adres yoksa: EXPO_PUBLIC_API_URL, o da yoksa yerel geliştirme adresi */
-export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8787';
+/**
+ * Geliştirmede telefondan bilgisayardaki sunucuya ulaşmak için: Expo'nun bağlandığı bilgisayar
+ * adresi (ör. 192.168.0.54:8081) → http://192.168.0.54:8787. Web'de ve bulunamazsa localhost.
+ */
+function devHost(): string {
+  if (Platform.OS === 'web') return 'localhost';
+  const hostUri = Constants.expoConfig?.hostUri ?? '';
+  const host = hostUri.split(':')[0];
+  return host || 'localhost';
+}
+
+/** Ayarda adres yoksa: EXPO_PUBLIC_API_URL, o da yoksa geliştirme bilgisayarı */
+export const DEFAULT_API_URL = process.env.EXPO_PUBLIC_API_URL || `http://${devHost()}:8787`;
 
 export const apiBase = (url?: string) => (url?.trim() || DEFAULT_API_URL).replace(/\/+$/, '');
 

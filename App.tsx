@@ -11,6 +11,7 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DialogProvider } from './src/components/Dialog';
 import { NavBar, TABBAR_HEIGHT } from './src/components/NavBar';
 import { ToastProvider } from './src/components/Toast';
@@ -29,9 +30,11 @@ const IS_WEB = Platform.OS === 'web';
 
 export default function App() {
   return (
-    <AppearanceProvider>
-      <Root />
-    </AppearanceProvider>
+    <SafeAreaProvider>
+      <AppearanceProvider>
+        <Root />
+      </AppearanceProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -97,6 +100,7 @@ function WebGlobalStyles() {
 
 function Shell() {
   const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const narrow = useNarrow();
   const { vocab } = useVocab();
   const learning = Object.values(vocab.entries).filter((e) => e.status === 'learning').length;
@@ -151,7 +155,7 @@ function Shell() {
 
   // okuma ekranında gezinme çubuğu gizli (sayfa çubuğu altta)
   const showNav = route.name !== 'page';
-  const bottomPad = showNav && narrow ? TABBAR_HEIGHT : 0;
+  const bottomPad = showNav && narrow ? TABBAR_HEIGHT + insets.bottom : 0;
 
   return (
     // okuma ekranında bildirim, alttaki sayfa çubuğunun üstünde çıksın

@@ -1,15 +1,18 @@
 {
   "expo": {
-    "name": "app",
-    "slug": "app",
+    "name": "Notlarım",
+    "slug": "not-ocr",
+    "scheme": "notocr",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.notocr.app"
     },
     "android": {
+      "package": "com.notocr.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -19,10 +22,20 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Notlarım"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      "expo-sqlite",
+      "expo-mlkit-ocr",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ders notu fotoğraflarını metne çevirmek için galerine erişim gerekiyor.",
+          "cameraPermission": "Ders notlarının fotoğrafını çekmek için kameraya erişim gerekiyor."
+        }
+      ]
     ]
   }
 }

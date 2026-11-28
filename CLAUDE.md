@@ -28,6 +28,13 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 - İkonlar Ionicons; emoji ikon kullanma. Her ikon-butonun `label`'ı (erişilebilir ad) var, dokunma alanı ≥44.
 - Web'de ekranlar tarayıcı geçmişine yazılır (geri tuşu çalışır). 375 px ve koyu modda kontrol et.
 
+## Mobil
+- Platform dosyaları: `ocr/tesseract.ts` = ML Kit (`expo-mlkit-ocr`, `require` ile korumalı: Expo Go'da yok), `ocr/image.ts` = expo-image-manipulator, `library/db.ts` = expo-file-system (Paths.document/notocr), `utils/storage.ts` = expo-sqlite/kv-store (senkron).
+- ML Kit güven skoru vermez → Otomatik mod "az harf" ölçütüyle buluta geçer (`MIN_LETTERS`).
+- Sunucu adresi telefonda `Constants.expoConfig.hostUri`'den türetilir. Sunucuyu yerel ağa açmak kullanıcının kararı (anahtarlar orada).
+- Geliştirme derlemesi: `npm run android` (= `expo run:android`). `android/`, `ios/` git dışı (prebuild ile üretilir); elle düzenleme, `app.json` ve eklentilerle ayarla.
+- Güvenli alanlar `react-native-safe-area-context` (Screen üstü, NavBar ve okuma çubuğu altı).
+
 ## Kurallar
 - Platforma özel kod: `x.web.ts` web'de, `x.ts` mobilde (Metro otomatik seçer). İkisi aynı dışa aktarımları sunmalı.
 - Tesseract.js ve pdf.js npm'den değil, sabit sürümlü CDN adresinden yüklenir (Metro bundling sorunları).

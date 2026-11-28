@@ -14,6 +14,9 @@ import type {
 
 export * from './types';
 
+/** Güven skoru olmayan yerel motorda (ML Kit) bundan az harf "okunamadı" sayılır */
+const MIN_LETTERS = 20;
+
 // --- Motor adaptörleri: platforma özel kısım sadece burası (mobilde local = ML Kit olacak) ---
 async function runLocal(image: OcrImage, s: OcrSettings, onProgress?: ProgressFn): Promise<OcrResult> {
   onProgress?.(0, 'Ön işleme');
@@ -77,11 +80,24 @@ export async function runOcr(
   }
 
   // Otomatik: önce yerel, güven düşükse bulut
-  const local = await runLocal(image, settings, (p, st) => onProgress?.(p * 0.7, st));
-  const conf = local.confidence ?? 0;
-  if (conf >= plan.threshold) return { ...local, engine: 'local' };
+  let local: OcrResult;
+  try {
+    local = await runLocal(image, settings, (p, st) => onProgress?.(p * 0.7, st));
+  } catch (e: any) {
+    // yerel motor yok (ör. mobilde Expo Go): bulut varsa doğrudan ona geç
+    if (!plan.canFallback) throw e;
+    const cloud = await runCloud(image, settings, onProgress);
+    return { ...cloud, engine: 'cloud', fallbackReason: 'cihazda OCR kullanılamıyor' };
+  }
+  // Mobil ML Kit güven skoru vermez: o durumda "çok az metin" ölçütü kullanılır
+  const letters = (local.text.match(/\p{L}/gu) ?? []).length;
+  const ok = local.confidence == null ? letters >= MIN_LETTERS : local.confidence >= plan.threshold;
+  if (ok) return { ...local, engine: 'local' };
 
-  const low = `Tesseract güveni %${Math.round(conf)}, eşik %${plan.threshold}`;
+  const low =
+    local.confidence == null
+      ? `cihazda okunan metin çok kısa (${letters} harf)`
+      : `Tesseract güveni %${Math.round(local.confidence)}, eşik %${plan.threshold}`;
   if (!plan.canFallback)
     return { ...local, engine: 'local', warning: `Düşük güven (${low}). Google Vision kullanılamadığı için denenmedi.` };
 

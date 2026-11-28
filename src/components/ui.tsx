@@ -3,6 +3,7 @@
 // basınca hafif küçülme (hareketi azalt açıksa yok), yumuşak katmanlı gölgeler.
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Animated,
   Pressable,
@@ -109,12 +110,14 @@ export function Screen(props: {
   onScrollY?: (y: number) => void;
 }) {
   const s = useStyles();
+  // telefonda çentik / durum çubuğu altında kalmasın (web'de 0)
+  const insets = useSafeAreaInsets();
   return (
     <View style={s.screen}>
       <ScrollView
         ref={props.scrollRef as any}
         style={s.screen}
-        contentContainerStyle={[s.content, props.wide && { maxWidth: 1040 }]}
+        contentContainerStyle={[s.content, { paddingTop: space.xl + insets.top }, props.wide && { maxWidth: 1040 }]}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={32}
         onScroll={props.onScrollY ? (e) => props.onScrollY!(e.nativeEvent.contentOffset.y) : undefined}

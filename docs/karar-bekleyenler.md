@@ -15,6 +15,16 @@ neden sana bıraktığımı yazdım. Bakıp dönünce devam ederim.
 | 6 | **Sürükleyerek sıralama** | ▲▼ butonları | Mobil adımında (dokunmatik sürükleme kütüphanesiyle) birlikte yapılması daha mantıklı. |
 | 7 | **Ana ekrandaki istatistikler** | Ders / Sayfa / Öğreniyorum / Öğrendim | Başka bir şey görmek ister misin (bu hafta okunan sayfa, seri gün sayısı vb.)? Seri için okuma geçmişi tutmak gerekir. |
 
+## Mobil (8. adım)
+
+| # | Konu | Şu anki durum | Neden sana kaldı |
+|---|---|---|---|
+| 12 | **Uygulamayı telefonda/emülatörde çalıştırma** | Kod hazır, `android/` projesi oluşturulabiliyor (prebuild başarılı). Henüz derlenip bir cihazda açılmadı. | İki yol var: (a) Android telefonunu USB ile bağlayıp "USB hata ayıklama"yı açarsın, ben `npx expo run:android` ile kurarım; (b) Android emülatörü için sistem görüntüsü indiririm (~1,5 GB indirme, senin onayın gerekir). |
+| 13 | **Telefonun bilgisayardaki sunucuya erişmesi** | Sunucu sadece bu bilgisayardan erişilebilir (`localhost`). Telefon `http://<bilgisayar-ip>:8787` adresini kullanıyor (otomatik bulunuyor). | Sunucuyu yerel ağa açmak (`npx wrangler dev --ip 0.0.0.0`) aynı Wi-Fi'deki herkese açmak demek; API anahtarların o sunucuda. Ya bunu sen bilerek açarsın ya da sunucuyu Cloudflare'e yayına alırız (#9). Güvenlik denetimi bunu benim yapmamı engelledi, doğru da. |
+| 14 | **Paket kimliği** | `com.notocr.app` (geçici) | Mağazaya yüklendikten sonra değiştirilemez; kendi alan adın ya da adınla bir kimlik isteyebilirsin. |
+| 15 | **Mobilde PDF** | Yok (sadece web) | Telefonda PDF sayfasını görsele çevirmek ek bir yerel kütüphane gerektiriyor. Gerekli mi? |
+| 16 | **iOS** | Kod iOS'a uygun ama derleme için Mac ya da EAS (Expo bulut derleme) hesabı gerekiyor | Hesap ve maliyet kararı senin. |
+
 ## Önceki adımlardan kalanlar
 
 | # | Konu | Durum |

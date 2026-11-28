@@ -42,6 +42,7 @@ export const saveValue = (key: string, value: unknown) =>
     s.put(value, key);
   });
 
+/** Web'de saklanabilir görsel Blob; mobilde (db.ts) dosya uri'si */
 export const putImage = (id: string, blob: Blob) =>
   tx<void>('images', 'readwrite', (s) => {
     s.put(blob, id);

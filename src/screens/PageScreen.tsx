@@ -2,6 +2,7 @@
 // Web: ← → sayfa çevirir, Esc anlam kartını kapatır. Yazı boyutu A−/A+ ile ayarlanır ve hatırlanır.
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Platform, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TappableText, WordPanel } from '../components/TappableText';
 import { useToast } from '../components/Toast';
 import { Btn, Card, EmptyState, Header, IconBtn, Row, Screen, useStyles } from '../components/ui';
@@ -29,6 +30,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const [size, setSize] = useState(() => loadReading().size);
   const { lookup, lookupWord, closeLookup } = useWordLookup();
   const narrow = useNarrow();
+  const insets = useSafeAreaInsets();
 
   // Kart açılınca dokunulan kelime kartın altında kalmasın: gerekirse sayfayı yukarı kaydır
   // RN 0.88'de ScrollView tipi fonksiyon; örnek (instance) tipine scrollTo için any
@@ -128,7 +130,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
 
   // Alt çubuk: sayfa çevirme her zaman görünür; kelime kartı açıksa onun üstünde durur
   const footer = (
-    <View style={s.sheetWrap} pointerEvents="box-none">
+    <View style={[s.sheetWrap, { paddingBottom: space.md + insets.bottom }]} pointerEvents="box-none">
       <View ref={sheetRef} style={[s.sheet, { gap: space.sm }]} pointerEvents="box-none">
         {lookup && (
           <Animated.View

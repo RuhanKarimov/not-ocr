@@ -140,6 +140,25 @@ server/                      Cloudflare Worker (ayrı npm projesi)
 
 `.web.ts` ile biten dosyaları Metro web'de, uzantısız olanları mobilde otomatik seçer. Mobil sürüme geçerken sadece `tesseract.ts` ve `image.ts` doldurulacak.
 
+## Mobil (Android / iOS)
+
+Aynı kod telefonda da çalışır; platforma özel kısımlar `x.ts` (mobil) / `x.web.ts` (web) dosyalarında:
+
+| Konu | Web | Mobil |
+|---|---|---|
+| Cihazda OCR | Tesseract.js | Google ML Kit (`expo-mlkit-ocr`), güven skoru yok |
+| Kütüphane + fotoğraflar | IndexedDB | Uygulama belgeler klasörü (`expo-file-system`) |
+| Ayarlar, sözlük önbelleği | localStorage | SQLite anahtar-değer (`expo-sqlite/kv-store`) |
+| PDF | pdf.js | henüz yok |
+
+**Çalıştırma:** ML Kit yerel modül olduğu için **Expo Go'da cihazda OCR çalışmaz** (Otomatik mod sunucuda Google Vision varsa ona geçer, yoksa açıklayıcı hata verir). Tam sürüm için geliştirme derlemesi:
+
+```
+npm run android     # = npx expo run:android  (Android Studio + bağlı telefon ya da emülatör gerekir)
+```
+
+Telefon, bilgisayardaki sunucuya `http://<bilgisayarın-ip'si>:8787` ile bağlanır (adres Expo'dan otomatik bulunur). Bunun için sunucunun yerel ağda dinlemesi gerekir; güvenlik notu ve diğer açık konular: [docs/karar-bekleyenler.md](docs/karar-bekleyenler.md) (#12–#16).
+
 ## Sorun giderme
 
 - `expo install` sürüm uyarısı verirse `npx expo install --fix` çalıştır.

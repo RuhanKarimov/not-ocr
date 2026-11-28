@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Navigate, Route } from '../navigation';
 import { MAX_WIDTH, ff, font, makeStyles, radius, shadow, space, useNarrow, useTheme } from '../theme';
 import type { IconName } from './ui';
@@ -41,6 +42,7 @@ export function NavBar({ route, nav, badge }: { route: Route; nav: Navigate; bad
   const s = useLocal();
   const { c } = useTheme();
   const narrow = useNarrow();
+  const insets = useSafeAreaInsets();
   const active = activeTab(route);
 
   const items = TABS.map((t) => {
@@ -74,8 +76,12 @@ export function NavBar({ route, nav, badge }: { route: Route; nav: Navigate; bad
   });
 
   if (narrow) {
+    // alttaki hareket çubuğu / ana ekran göstergesi için boşluk
     return (
-      <View style={[s.barNarrow, shadow(c, 3)]} accessibilityRole="tablist">
+      <View
+        style={[s.barNarrow, { height: TABBAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom }, shadow(c, 3)]}
+        accessibilityRole="tablist"
+      >
         {items}
       </View>
     );
