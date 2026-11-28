@@ -4,6 +4,7 @@ export type Route =
   | { name: 'book'; bookId: string }
   | { name: 'page'; pageId: string }
   | { name: 'vocab' }
+  | { name: 'settings' }
   /** OCR ile sayfa ekleme; hedef verilirse kayıt orada önseçili gelir */
   | { name: 'import'; bookId?: string; sectionId?: string };
 

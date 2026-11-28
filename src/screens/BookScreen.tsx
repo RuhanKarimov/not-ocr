@@ -17,7 +17,8 @@ import {
   renameSection,
 } from '../library/model';
 import type { Navigate } from '../navigation';
-import { font, icon, makeStyles, radius, space, useNarrow, useTheme } from '../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import { coverColors, ff, font, icon, makeStyles, radius, shadow, space, useNarrow, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
 
 export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navigate }) {
@@ -79,18 +80,38 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
   let pageNo = 0; // kitap boyunca sayfa numarası
   const total = bookPageCount(book);
 
+  const [coverFrom, coverTo] = coverColors(book.id + book.title);
+  const firstPage = book.sections.flatMap((x) => x.pageIds)[0];
+
   return (
     <Screen>
-      {editing === 'book' ? (
-        titleEditor('Ders adı')
-      ) : (
-        <Header
-          back={{ label: 'Dersler', onPress: () => nav({ name: 'library' }) }}
-          title={book.title}
-          subtitle={`${book.sections.length} bölüm · ${total} sayfa`}
-          right={<IconBtn icon="create-outline" label="Ders adını değiştir" onPress={() => startEdit('book', book.title)} />}
-        />
-      )}
+      <Header back={{ label: 'Dersler', onPress: () => nav({ name: 'library' }) }} title="" />
+      {/* Kapak */}
+      <LinearGradient colors={[coverFrom, coverTo]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[bs.cover, shadow(c, 2)]}>
+        <Ionicons name="book" size={120} color="rgba(255,255,255,0.12)" style={bs.coverIcon} />
+        {editing === 'book' ? (
+          <View style={{ backgroundColor: c.card, borderRadius: radius.md, padding: space.sm }}>{titleEditor('Ders adı')}</View>
+        ) : (
+          <Row wrap={false} style={{ alignItems: 'flex-start' }}>
+            <Text style={[bs.coverTitle, { flex: 1 }]} accessibilityRole="header">
+              {book.title}
+            </Text>
+            <IconBtn icon="create-outline" tone="onHero" label="Ders adını değiştir" onPress={() => startEdit('book', book.title)} />
+          </Row>
+        )}
+        <Text style={bs.coverMeta}>
+          {book.sections.length} bölüm · {total} sayfa
+        </Text>
+        {!!firstPage && (
+          <Row>
+            <Btn variant="onHero" icon="play" label="Baştan oku" onPress={() => nav({ name: 'page', pageId: firstPage })} />
+          </Row>
+        )}
+      </LinearGradient>
+
+      <Text style={s.h3} accessibilityRole="header">
+        İçindekiler
+      </Text>
 
       {book.sections.map((sec, si) => {
         const isCollapsed = collapsed[sec.id];
@@ -119,7 +140,7 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
                     style={bs.sectionTitleBtn}
                   >
                     <Ionicons name={isCollapsed ? 'chevron-forward' : 'chevron-down'} size={icon.md} color={c.textMuted} />
-                    <View style={bs.secNo}>
+                    <View style={[bs.secNo, { backgroundColor: coverFrom }]}>
                       <Text style={bs.secNoText}>{si + 1}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
@@ -304,7 +325,11 @@ const useLocal = makeStyles((c) => ({
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  secNoText: { color: c.onPrimary, fontWeight: '700', fontSize: font.small },
+  secNoText: { color: '#fff', fontFamily: ff.bold, fontSize: font.small },
+  cover: { borderRadius: radius.lg + 4, padding: space.xl, gap: space.sm, overflow: 'hidden', minHeight: 150, justifyContent: 'flex-end' },
+  coverIcon: { position: 'absolute', right: -10, top: -14, transform: [{ rotate: '-12deg' }] },
+  coverTitle: { color: '#fff', fontSize: font.h1 + 2, fontFamily: ff.xbold, letterSpacing: -0.6 },
+  coverMeta: { color: 'rgba(255,255,255,0.88)', fontSize: font.small, fontFamily: ff.semibold },
   pageRowWrap: { paddingHorizontal: space.sm, borderBottomWidth: 1, borderColor: c.border },
   pageRow: {
     flex: 1,
@@ -316,7 +341,7 @@ const useLocal = makeStyles((c) => ({
     borderRadius: radius.sm,
   },
   pageRowHover: { backgroundColor: c.primarySoft },
-  pageNo: { minWidth: 28, color: c.textMuted, fontSize: font.small, fontVariant: ['tabular-nums'] },
+  pageNo: { minWidth: 28, color: c.textMuted, fontSize: font.small, fontFamily: ff.semibold, fontVariant: ['tabular-nums'] },
   movePanel: {
     margin: space.sm,
     marginTop: 0,

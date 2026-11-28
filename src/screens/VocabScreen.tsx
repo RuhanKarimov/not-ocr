@@ -2,10 +2,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Badge, Btn, Card, Chip, EmptyState, Field, Header, IconBtn, Row, Screen, useStyles } from '../components/ui';
+import { Badge, Btn, Card, Chip, EmptyState, Field, Header, IconBtn, Row, Screen, Segmented, useStyles } from '../components/ui';
+import { useToast } from '../components/Toast';
 import { useLibrary } from '../library/LibraryContext';
 import type { Navigate } from '../navigation';
-import { font, icon, makeStyles, radius, readingFont, space, useTheme } from '../theme';
+import { ff, font, icon, makeStyles, radius, space, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
 import { deleteEntry, deleteSense, setStatus, type VocabEntry } from '../vocab/model';
 import { useVocab } from '../vocab/VocabContext';
@@ -20,7 +21,7 @@ function Highlight({ sentence, form }: { sentence: string; form: string }) {
   return (
     <Text>
       {sentence.slice(0, i)}
-      <Text style={{ fontWeight: '700' }}>{sentence.slice(i, i + form.length)}</Text>
+      <Text style={{ fontFamily: ff.readSemi }}>{sentence.slice(i, i + form.length)}</Text>
       {sentence.slice(i + form.length)}
     </Text>
   );
@@ -31,6 +32,7 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
   const vs = useLocal();
   const { c } = useTheme();
   const { vocab, update } = useVocab();
+  const toast = useToast();
   const { lib } = useLibrary();
   const [filter, setFilter] = useState<Filter>('learning');
   const [sort, setSort] = useState<Sort>('recent');
@@ -147,7 +149,11 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
                 small
                 icon={e.status === 'known' ? 'refresh' : 'checkmark-done'}
                 label={e.status === 'known' ? 'Tekrar öğren' : 'Öğrendim'}
-                onPress={() => update((v) => setStatus(v, e.lemma, e.status === 'known' ? 'learning' : 'known'))}
+                onPress={() => {
+                  const known = e.status !== 'known';
+                  update((v) => setStatus(v, e.lemma, known ? 'known' : 'learning'));
+                  toast(known ? `"${e.lemma}" öğrendiklerine taşındı` : `"${e.lemma}" tekrar öğreniliyor`, known ? 'success' : 'info');
+                }}
               />
               <Btn
                 small
@@ -155,7 +161,10 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
                 icon="trash-outline"
                 label="Kelimeyi sil"
                 onPress={async () => {
-                  if (await confirmAsync(`"${e.lemma}" sözlükten silinsin mi?`)) update((v) => deleteEntry(v, e.lemma));
+                  if (await confirmAsync(`"${e.lemma}" sözlükten silinsin mi?`)) {
+                    update((v) => deleteEntry(v, e.lemma));
+                    toast('Kelime silindi', 'info');
+                  }
                 }}
               />
             </Row>
@@ -173,11 +182,15 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
         subtitle="Okurken kaydettiğin kelimeler. Bir kelimenin her anlamı ayrı tutulur, altında notlarında geçtiği cümleler."
       />
 
-      <Row>
-        <Chip label={`Öğreniyorum · ${counts.learning}`} active={filter === 'learning'} onPress={() => setFilter('learning')} />
-        <Chip label={`Öğrendim · ${counts.known}`} active={filter === 'known'} onPress={() => setFilter('known')} />
-        <Chip label={`Tümü · ${all.length}`} active={filter === 'all'} onPress={() => setFilter('all')} />
-      </Row>
+      <Segmented
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: 'learning', label: `Öğreniyorum · ${counts.learning}` },
+          { value: 'known', label: `Öğrendim · ${counts.known}` },
+          { value: 'all', label: `Tümü · ${all.length}` },
+        ]}
+      />
       <Row wrap={false}>
         <Field
           style={{ flex: 1 }}
@@ -211,7 +224,7 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
 
 const useLocal = makeStyles((c) => ({
   entryHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, minHeight: 56 },
-  lemma: { fontSize: font.h3, fontWeight: '700', color: c.text, fontFamily: readingFont },
+  lemma: { fontSize: font.h3 + 2, color: c.text, fontFamily: ff.readSemi },
   entryBody: { paddingHorizontal: space.lg, paddingBottom: space.lg, gap: space.lg },
   sense: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderColor: c.border },
   senseNo: {
@@ -223,9 +236,9 @@ const useLocal = makeStyles((c) => ({
     justifyContent: 'center',
     marginTop: 2,
   },
-  senseNoText: { color: c.primary, fontWeight: '700', fontSize: font.small },
-  example: { fontSize: font.small, color: c.textMuted, fontStyle: 'italic', lineHeight: 20 },
+  senseNoText: { color: c.primary, fontFamily: ff.bold, fontSize: font.small },
+  example: { fontSize: font.small + 1, color: c.textMuted, fontFamily: ff.readItalic, lineHeight: 22 },
   contexts: { marginLeft: 34, padding: space.md, gap: space.sm, borderRadius: radius.sm, backgroundColor: c.cardAlt },
-  ctxText: { fontSize: font.small, color: c.text, lineHeight: 20, fontFamily: readingFont },
+  ctxText: { fontSize: font.small + 1, color: c.text, lineHeight: 22, fontFamily: ff.read },
   srcLink: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
 }));

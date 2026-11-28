@@ -17,10 +17,16 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 - `src/ocr/image*.ts` ön işleme, `src/ocr/pdf*.ts` PDF (pdf.js CDN), `src/utils/text.ts` cleanText + tokenize, `src/utils/storage.ts` ayarlar.
 
 ## Arayüz
-- Renk/boşluk/yazı `src/theme.ts`'ten (açık + koyu mod). Bileşende ham hex yazma; stiller `makeStyles((c) => ({...}))`.
-- Ortak parçalar `src/components/ui.tsx`: Screen, Header, Card, Btn, IconBtn, Chip, Field, Toggle, Badge, EmptyState, Row, ItemRow (dar ekranda işlem ikonları alt satıra iner).
-- İkonlar `@expo/vector-icons` Ionicons; emoji ikon kullanma. Her ikon-butonun `label`'ı (erişilebilir ad) var, dokunma alanı ≥44.
-- Okuma metni serif (`readingFont`), içerik genişliği `MAX_WIDTH`. 375 px genişlikte kontrol et.
+- Yön: "Soft UI Evolution" (ui-ux-pro-max): yumuşak katmanlı gölgeler (`shadow(c, 1|2|3)`), yuvarlak köşeler, ölçülü kontrast.
+- Renk/boşluk/yazı/gölge/hareket `src/theme.ts`'ten. Bileşende ham hex yazma; stiller `makeStyles((c) => ({...}))`.
+- Görünüm kullanıcı tercihi (`AppearanceProvider`, Ayarlar ekranı): tema Sistem/Açık/Koyu, vurgu rengi (indigo/ocean/mint/rose), okuma zemini (white/sepia/gray). Palet `buildPalette()` ile üretilir; yeni renk eklerken açık ve koyu modda ≥4.5:1 kontrastı hesapla.
+- Silme onayı `confirmAsync()` → uygulama içi pencere (`components/Dialog.tsx`); `window.confirm` kullanma.
+- Yazı: arayüz Plus Jakarta Sans, okuma Literata (App.tsx'te yüklenir). Kalınlık için `ff.bold` vb. kullan, `fontWeight` YAZMA (sahte kalın olur).
+- Ders kapak renkleri `coverColors(id+başlık)`; hepsi beyaz yazıyla ≥4.5:1.
+- Ortak parçalar `src/components/ui.tsx` (Screen, Header, Card, Btn, IconBtn, Chip, Segmented, Field, Toggle, Badge, EmptyState, Row, ItemRow, PressableScale, FadeIn), `Toast.tsx` (`useToast()` kısa onay mesajı), `NavBar.tsx` (telefonda alt sekmeler, genişte üst çubuk; okuma ekranında gizli).
+- Hareket `motion` süreleri; `useReducedMotion()` açıksa animasyon yok.
+- İkonlar Ionicons; emoji ikon kullanma. Her ikon-butonun `label`'ı (erişilebilir ad) var, dokunma alanı ≥44.
+- Web'de ekranlar tarayıcı geçmişine yazılır (geri tuşu çalışır). 375 px ve koyu modda kontrol et.
 
 ## Kurallar
 - Platforma özel kod: `x.web.ts` web'de, `x.ts` mobilde (Metro otomatik seçer). İkisi aynı dışa aktarımları sunmalı.

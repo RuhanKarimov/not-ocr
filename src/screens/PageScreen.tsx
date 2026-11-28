@@ -1,18 +1,24 @@
 // Sayfa okuma: kitap gibi önceki/sonraki, kelimeye dokununca anlam, asıl fotoğraf, metni düzenleme.
-import React, { useEffect, useState } from 'react';
-import { Image, Text, TextInput, View } from 'react-native';
+// Web: ← → sayfa çevirir, Esc anlam kartını kapatır. Yazı boyutu A−/A+ ile ayarlanır ve hatırlanır.
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Image, Platform, Text, TextInput, View } from 'react-native';
 import { TappableText, WordPanel } from '../components/TappableText';
-import { Btn, Card, EmptyState, Header, Row, Screen, useStyles } from '../components/ui';
+import { useToast } from '../components/Toast';
+import { Btn, Card, EmptyState, Header, IconBtn, Row, Screen, useStyles } from '../components/ui';
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { imageUri } from '../library/db';
 import { useLibrary } from '../library/LibraryContext';
 import { bookPageOrder, locatePage, updatePage } from '../library/model';
 import type { Navigate } from '../navigation';
-import { MAX_WIDTH, makeStyles, space } from '../theme';
+import { MAX_WIDTH, coverColors, ff, font, makeStyles, motion, radius, shadow, space, useNarrow, useReducedMotion, useTheme } from '../theme';
+import { READING_SIZES, loadReading, rememberPage, saveReadingSize } from '../utils/lastRead';
 
 export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navigate }) {
   const s = useStyles();
   const ps = useLocal();
+  const { c } = useTheme();
+  const toast = useToast();
+  const reduced = useReducedMotion();
   const { lib, update } = useLibrary();
   const page = lib.pages[pageId];
   const loc = locatePage(lib, pageId);
@@ -20,16 +26,77 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const [draft, setDraft] = useState('');
   const [showImage, setShowImage] = useState(false);
   const [img, setImg] = useState<string | undefined>();
+  const [size, setSize] = useState(() => loadReading().size);
   const { lookup, lookupWord, closeLookup } = useWordLookup();
+  const narrow = useNarrow();
 
-  // sayfa değişince durumları sıfırla
+  // Kart açılınca dokunulan kelime kartın altında kalmasın: gerekirse sayfayı yukarı kaydır
+  // RN 0.88'de ScrollView tipi fonksiyon; örnek (instance) tipine scrollTo için any
+  const scrollRef = useRef<any>(null);
+  const scrollY = useRef(0);
+  const tapY = useRef<number | null>(null);
+  const sheetRef = useRef<any>(null); // RN 0.88: View örnek tipi ReactNativeElement
+  const onWord = (w: string, start: number, pageY?: number) => {
+    tapY.current = pageY ?? null;
+    lookupWord(pageId, page!.text, w, start);
+  };
+  // kart açıldıktan (ve yüklenip boyu değiştikten) sonra kartın üst kenarını ölç
+  useEffect(() => {
+    if (!lookup || tapY.current == null) return;
+    const t = setTimeout(() => {
+      sheetRef.current?.measureInWindow((_x: number, top: number) => {
+        const y = tapY.current;
+        if (y == null || !top) return;
+        const overlap = y + 36 - (top - 12); // kelime + bir satır pay
+        if (overlap > 0) scrollRef.current?.scrollTo({ y: scrollY.current + overlap, animated: !reduced });
+        if (lookup.status !== 'loading') tapY.current = null;
+      });
+    }, 60);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookup?.start, lookup?.status]);
+
+  // sayfa değişince durumları sıfırla, "kaldığın yer"i kaydet
   useEffect(() => {
     setEditing(false);
     closeLookup();
     setImg(undefined);
+    if (lib.pages[pageId]) rememberPage(pageId);
     if (page?.imageId) imageUri(page.imageId).then(setImg).catch(() => setImg(undefined));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
+
+  const order = loc ? bookPageOrder(loc.book) : [];
+  const idx = order.indexOf(pageId);
+  const prev = order[idx - 1];
+  const next = order[idx + 1];
+  const go = (id?: string) => id && nav({ name: 'page', pageId: id });
+
+  // Web klavye kısayolları (metin düzenlerken çalışmaz)
+  const keys = useRef({ prev, next, editing, lookup: !!lookup });
+  keys.current = { prev, next, editing, lookup: !!lookup };
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (keys.current.editing || t?.tagName === 'INPUT' || t?.tagName === 'TEXTAREA') return;
+      if (e.key === 'Escape' && keys.current.lookup) closeLookup();
+      else if (e.key === 'ArrowLeft' && keys.current.prev) go(keys.current.prev);
+      else if (e.key === 'ArrowRight' && keys.current.next) go(keys.current.next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // anlam kartı alttan kayarak gelir
+  const sheetV = useRef(new Animated.Value(0)).current;
+  const sheetOpen = !!lookup;
+  useEffect(() => {
+    if (reduced) return sheetV.setValue(sheetOpen ? 1 : 0);
+    Animated.timing(sheetV, { toValue: sheetOpen ? 1 : 0, duration: motion.base, useNativeDriver: true }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOpen, reduced]);
 
   if (!page || !loc) {
     return (
@@ -37,41 +104,57 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
         <EmptyState
           icon="alert-circle-outline"
           title="Sayfa bulunamadı"
+          text="Silinmiş ya da taşınmış olabilir."
           action={<Btn label="Derslere dön" onPress={() => nav({ name: 'library' })} />}
         />
       </Screen>
     );
   }
 
-  const order = bookPageOrder(loc.book);
-  const idx = order.indexOf(pageId);
-  const prev = order[idx - 1];
-  const next = order[idx + 1];
-  const go = (id?: string) => id && nav({ name: 'page', pageId: id });
   const secNo = loc.book.sections.indexOf(loc.section) + 1;
+  const [coverFrom] = coverColors(loc.book.id + loc.book.title);
+  const sizeIdx = READING_SIZES.indexOf(size as (typeof READING_SIZES)[number]);
+  const changeSize = (d: -1 | 1) => {
+    const n = READING_SIZES[Math.min(READING_SIZES.length - 1, Math.max(0, (sizeIdx < 0 ? 1 : sizeIdx) + d))];
+    setSize(n);
+    saveReadingSize(n);
+  };
 
   const saveEdit = () => {
     update((l) => updatePage(l, pageId, { text: draft }));
     setEditing(false);
+    toast('Sayfa kaydedildi');
   };
 
   // Alt çubuk: sayfa çevirme her zaman görünür; kelime kartı açıksa onun üstünde durur
   const footer = (
-    <View style={s.sheetWrap}>
-      <View style={[s.sheet, { gap: space.sm }]}>
+    <View style={s.sheetWrap} pointerEvents="box-none">
+      <View ref={sheetRef} style={[s.sheet, { gap: space.sm }]} pointerEvents="box-none">
         {lookup && (
-          <WordPanel
-            lookup={lookup}
-            onClose={closeLookup}
-            onRetry={() => lookupWord(pageId, page.text, lookup.word, lookup.start)}
-            pageId={pageId}
-          />
+          <Animated.View
+            style={{
+              opacity: sheetV,
+              transform: [{ translateY: sheetV.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
+            }}
+          >
+            <WordPanel
+              lookup={lookup}
+              onClose={closeLookup}
+              onRetry={() => lookupWord(pageId, page.text, lookup.word, lookup.start)}
+              pageId={pageId}
+            />
+          </Animated.View>
         )}
-        <View style={ps.pager}>
+        <View style={[ps.pager, shadow(c, 3)]}>
           <Btn small icon="chevron-back" label="Önceki" disabled={!prev} onPress={() => go(prev)} />
-          <Text style={s.caption} accessibilityLiveRegion="polite">
-            Sayfa {idx + 1} / {order.length}
-          </Text>
+          <View style={{ alignItems: 'center', gap: 4, flex: 1 }}>
+            <Text style={s.caption} accessibilityLiveRegion="polite">
+              Sayfa {idx + 1} / {order.length}
+            </Text>
+            <View style={ps.track}>
+              <View style={[ps.fill, { width: `${((idx + 1) / order.length) * 100}%`, backgroundColor: coverFrom }]} />
+            </View>
+          </View>
           <Btn small iconRight="chevron-forward" label="Sonraki" disabled={!next} onPress={() => go(next)} />
         </View>
       </View>
@@ -79,38 +162,49 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   );
 
   return (
-    <Screen footer={footer}>
+    <Screen footer={footer} scrollRef={scrollRef} onScrollY={(y) => (scrollY.current = y)}>
       <Header
         back={{ label: loc.book.title, onPress: () => nav({ name: 'book', bookId: loc.book.id }) }}
-        title={`${secNo}. ${loc.section.title}`}
-        subtitle={`Sayfa ${idx + 1} · ${page.sourceName}${page.confidence != null ? ` · OCR güveni %${Math.round(page.confidence)}` : ''}`}
+        eyebrow={`${secNo}. bölüm · sayfa ${idx + 1}`}
+        title={loc.section.title}
       />
 
-      <Row>
-        {editing ? (
-          <>
-            <Btn small variant="primary" icon="checkmark" label="Kaydet" onPress={saveEdit} />
-            <Btn small label="Vazgeç" onPress={() => setEditing(false)} />
-          </>
-        ) : (
-          <Btn
-            small
-            icon="create-outline"
-            label="Düzenle"
-            onPress={() => {
-              closeLookup();
-              setDraft(page.text);
-              setEditing(true);
-            }}
-          />
-        )}
-        {!!page.imageId && (
-          <Btn
-            small
-            icon={showImage ? 'eye-off-outline' : 'image-outline'}
-            label={showImage ? 'Fotoğrafı gizle' : 'Fotoğrafı göster'}
-            onPress={() => setShowImage((x) => !x)}
-          />
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Row>
+          {editing ? (
+            <>
+              <Btn small variant="primary" icon="checkmark" label="Kaydet" onPress={saveEdit} />
+              <Btn small label="Vazgeç" onPress={() => setEditing(false)} />
+            </>
+          ) : (
+            <Btn
+              small
+              icon="create-outline"
+              label="Düzenle"
+              onPress={() => {
+                closeLookup();
+                setDraft(page.text);
+                setEditing(true);
+              }}
+            />
+          )}
+          {!!page.imageId && (
+            <Btn
+              small
+              icon={showImage ? 'eye-off-outline' : 'image-outline'}
+              label={showImage ? 'Fotoğrafı gizle' : 'Fotoğraf'}
+              onPress={() => setShowImage((x) => !x)}
+            />
+          )}
+        </Row>
+        {!editing && (
+          <View style={ps.sizeCtl}>
+            <IconBtn icon="remove" label="Yazıyı küçült" disabled={sizeIdx === 0} onPress={() => changeSize(-1)} />
+            <Text style={ps.sizeLabel} accessibilityLabel={`Yazı boyutu ${size}`}>
+              Aa
+            </Text>
+            <IconBtn icon="add" label="Yazıyı büyüt" disabled={sizeIdx === READING_SIZES.length - 1} onPress={() => changeSize(1)} />
+          </View>
         )}
       </Row>
 
@@ -118,7 +212,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
         <Card style={{ padding: space.sm }}>
           <Image
             source={{ uri: img }}
-            style={{ width: '100%', aspectRatio: 0.75 }}
+            style={{ width: '100%', aspectRatio: 0.75, borderRadius: radius.md }}
             resizeMode="contain"
             accessibilityLabel="Sayfanın asıl fotoğrafı"
           />
@@ -126,14 +220,15 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
       )}
 
       {editing ? (
-        <TextInput style={s.textArea} multiline value={draft} onChangeText={setDraft} accessibilityLabel="Sayfa metni" />
+        <TextInput style={s.textArea} multiline value={draft} onChangeText={setDraft} accessibilityLabel="Sayfa metni" autoFocus />
       ) : page.text ? (
-        <Card style={ps.paper}>
+        <Card style={[ps.paper, narrow && { paddingHorizontal: space.lg, paddingVertical: space.lg }]} elevation={2}>
           <TappableText
             reading
+            size={size}
             text={page.text}
             selectedStart={lookup?.itemId === pageId ? lookup.start : undefined}
-            onWord={(w, start) => lookupWord(pageId, page.text, w, start)}
+            onWord={onWord}
           />
         </Card>
       ) : (
@@ -142,32 +237,52 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
 
       {!editing && !!page.text && (
         <Text style={[s.caption, { textAlign: 'center' }]}>
-          Anlamını görmek için bir kelimeye dokun. Altı noktalı kelimeler sözlüğünde.
+          Anlamını görmek için bir kelimeye dokun · Noktalı çizgili kelimeler sözlüğünde
+          {Platform.OS === 'web' ? ' · ← → sayfa çevirir' : ''}
         </Text>
       )}
+      <Text style={[s.caption, { textAlign: 'center' }]}>
+        {page.sourceName}
+        {page.engine ? ` · ${page.engine}` : ''}
+        {page.confidence != null ? ` · OCR güveni %${Math.round(page.confidence)}` : ''}
+      </Text>
       {/* alttaki sabit çubuk ve kart içeriği örtmesin */}
-      <View style={{ height: lookup ? 260 : 72 }} />
+      <View style={{ height: lookup ? 280 : 88 }} />
     </Screen>
   );
 }
 
 const useLocal = makeStyles((c) => ({
-  paper: { paddingVertical: space.xl, paddingHorizontal: space.xl },
+  paper: {
+    // okuma sütunu ~65-75 karakter: geniş ekranda daha dar ve ortalı
+    width: "100%",
+    maxWidth: 680,
+    alignSelf: "center",
+    backgroundColor: c.paper,
+    paddingVertical: space.xl + 4,
+    paddingHorizontal: space.xl + 4,
+    borderRadius: radius.lg,
+  },
   pager: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: space.md,
     backgroundColor: c.card,
     borderWidth: 1,
     borderColor: c.border,
-    borderRadius: 12,
-    padding: space.xs,
-    paddingHorizontal: space.sm,
+    borderRadius: radius.lg,
+    padding: space.sm,
     maxWidth: MAX_WIDTH,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
   },
+  track: { height: 4, width: '100%', maxWidth: 220, borderRadius: radius.pill, backgroundColor: c.cardAlt, overflow: 'hidden' },
+  fill: { height: 4, borderRadius: radius.pill },
+  sizeCtl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: c.card,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: radius.md,
+  },
+  sizeLabel: { fontSize: font.body, fontFamily: ff.readSemi, color: c.text, paddingHorizontal: 2 },
 }));

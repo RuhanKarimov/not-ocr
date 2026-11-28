@@ -23,6 +23,10 @@ Notlar kitap gibi düzenlenir:
 
 Veriler tarayıcıda **IndexedDB**'de saklanır (metin + sıkıştırılmış fotoğraf, sayfa başına ~200-400 KB). Tarayıcı verileri temizlenirse notlar da silinir. Mobilde kalıcı depolama 8. adımda eklenecek.
 
+## Ayarlar
+
+Alt/üst çubuktaki **Ayarlar** sekmesinden: tema (Sistem / Açık / Koyu), vurgu rengi (Çivit, Okyanus, Nane, Gül), okuma zemini (Beyaz, Sepya, Gri) ve okuma yazı boyutu. Tercihler bu cihazda saklanır. Bekleyen tasarım kararları: [docs/karar-bekleyenler.md](docs/karar-bekleyenler.md).
+
 ## Sözlüğüm (kişisel kelime listesi)
 
 Okurken bir kelimeye dokununca anlam kartında sözlük durumu ve uygun işlem görünür:

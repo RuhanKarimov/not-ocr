@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import type { WordInfo } from '../dictionary/define';
-import { font, icon, makeStyles, radius, readingFont, space, useTheme } from '../theme';
+import { ff, font, icon, makeStyles, radius, shadow, space, useTheme } from '../theme';
+import { useToast } from './Toast';
 import { tokenize } from '../utils/text';
 import { addContext, addSense, findByForm, senseWithSentence, setStatus } from '../vocab/model';
 import { useVocab } from '../vocab/VocabContext';
@@ -16,8 +17,11 @@ import { Badge, Btn, IconBtn, Row } from './ui';
 export function TappableText(props: {
   text: string;
   selectedStart?: number;
-  onWord: (word: string, start: number) => void;
+  /** pageY: dokunulan noktanın ekrandaki dikey konumu (kart kelimeyi örtmesin diye kaydırmak için) */
+  onWord: (word: string, start: number, pageY?: number) => void;
   reading?: boolean;
+  /** okuma yazı boyutu (px) */
+  size?: number;
 }) {
   const s = useLocal();
   const { forms } = useVocab();
@@ -31,12 +35,19 @@ export function TappableText(props: {
   }, [props.text]);
 
   return (
-    <Text style={[s.text, props.reading && s.reading]} selectable={false}>
+    <Text
+      style={[
+        s.text,
+        props.reading && s.reading,
+        props.reading && props.size ? { fontSize: props.size, lineHeight: Math.round(props.size * 1.75) } : null,
+      ]}
+      selectable={false}
+    >
       {parts.map((p) =>
         p.word ? (
           <Text
             key={p.start}
-            onPress={() => props.onWord(p.t, p.start)}
+            onPress={(e) => props.onWord(p.t, p.start, e?.nativeEvent?.pageY)}
             accessibilityRole="button"
             accessibilityHint="Anlamını göster"
             style={[
@@ -78,6 +89,7 @@ export function WordPanel(props: {
   const { lookup: l } = props;
   return (
     <View style={s.panel} accessibilityLiveRegion="polite">
+      <View style={s.panelAccent} />
       <Row wrap={false} style={{ alignItems: 'flex-start' }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Row>
@@ -107,7 +119,7 @@ export function WordPanel(props: {
         </>
       )}
       <Text style={s.context} numberOfLines={2}>
-        <Text style={{ fontWeight: '600' }}>Bu cümlede: </Text>
+        <Text style={{ fontFamily: ff.bold }}>Bu cümlede: </Text>
         {l.sentence}
       </Text>
       {l.status === 'done' && l.info && <VocabActions lookup={l} info={l.info} pageId={props.pageId} />}
@@ -120,6 +132,7 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
   const s = useLocal();
   const { c } = useTheme();
   const { vocab, update } = useVocab();
+  const toast = useToast();
   const entry = findByForm(vocab, info.lemma) ?? findByForm(vocab, l.word);
   const here = entry && senseWithSentence(entry, l.sentence);
   const matchIdx = entry ? entry.senses.findIndex((x) => x.id === l.matchSenseId) : -1;
@@ -137,7 +150,13 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
   let tone: 'muted' | 'success' | 'primary' | 'warning' = 'muted';
   let action: { label: string; run: () => void } | null = null;
   if (!entry) {
-    action = { label: 'Sözlüğe ekle', run: () => update((v) => addSense(v, input)) };
+    action = {
+      label: 'Sözlüğe ekle',
+      run: () => {
+        update((v) => addSense(v, input));
+        toast(`"${info.lemma}" sözlüğüne eklendi`);
+      },
+    };
   } else if (here) {
     note = `Bu cümleyle sözlüğünde (${entry.senses.indexOf(here) + 1}. anlam)`;
     tone = 'success';
@@ -146,15 +165,23 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
     tone = 'primary';
     action = {
       label: 'Bu cümleyi örnek ekle',
-      run: () =>
+      run: () => {
         update((v) =>
           addContext(v, entry.lemma, entry.senses[matchIdx].id, { sentence: l.sentence, form: l.word, pageId })
-        ),
+        );
+        toast('Cümle örnek olarak eklendi');
+      },
     };
   } else {
     note = `Sözlüğünde ${entry.senses.length} anlamı var; bu cümlede farklı bir anlamda.`;
     tone = 'warning';
-    action = { label: 'Yeni anlam olarak ekle', run: () => update((v) => addSense(v, input)) };
+    action = {
+      label: 'Yeni anlam olarak ekle',
+      run: () => {
+        update((v) => addSense(v, input));
+        toast(`"${entry.lemma}" için yeni anlam eklendi`);
+      },
+    };
   }
   const noteColor = { muted: c.textMuted, success: c.success, primary: c.primary, warning: c.warning }[tone];
   const noteIcon = { muted: 'information-circle', success: 'checkmark-circle', primary: 'link', warning: 'git-branch' }[
@@ -176,7 +203,11 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
             small
             icon={entry.status === 'known' ? 'refresh' : 'checkmark-done'}
             label={entry.status === 'known' ? 'Tekrar öğren' : 'Öğrendim'}
-            onPress={() => update((v) => setStatus(v, entry.lemma, entry.status === 'known' ? 'learning' : 'known'))}
+            onPress={() => {
+              const known = entry.status !== 'known';
+              update((v) => setStatus(v, entry.lemma, known ? 'known' : 'learning'));
+              toast(known ? `"${entry.lemma}" öğrendiklerine taşındı` : `"${entry.lemma}" tekrar öğreniliyor`, known ? 'success' : 'info');
+            }}
           />
         )}
       </Row>
@@ -185,8 +216,8 @@ function VocabActions({ lookup: l, info, pageId }: { lookup: Lookup; info: WordI
 }
 
 const useLocal = makeStyles((c) => ({
-  text: { fontSize: font.body, lineHeight: 26, color: c.text },
-  reading: { fontFamily: readingFont, fontSize: font.reading, lineHeight: 32 },
+  text: { fontSize: font.body, fontFamily: ff.regular, lineHeight: 26, color: c.text },
+  reading: { fontFamily: ff.read, fontSize: font.reading, lineHeight: 32, color: c.paperText },
   learning: {
     textDecorationLine: 'underline',
     textDecorationStyle: 'dotted',
@@ -197,24 +228,21 @@ const useLocal = makeStyles((c) => ({
     backgroundColor: c.card,
     borderWidth: 1,
     borderColor: c.border,
-    borderTopWidth: 3,
-    borderTopColor: c.primary,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     padding: space.lg,
     paddingTop: space.md,
     gap: space.sm,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    overflow: 'hidden',
+    ...shadow(c, 3),
   },
-  headword: { fontSize: font.h2, fontWeight: '700', color: c.text, fontFamily: readingFont },
-  def: { fontSize: font.body, color: c.text, lineHeight: 24 },
-  example: { fontSize: font.small, color: c.textMuted, fontStyle: 'italic', lineHeight: 20 },
-  context: { fontSize: font.caption, color: c.textMuted, lineHeight: 18 },
-  muted: { fontSize: font.small, color: c.textMuted },
-  error: { fontSize: font.small, color: c.danger },
+  /** kartın üstündeki ince renk şeridi */
+  panelAccent: { position: 'absolute', top: 0, left: 0, right: 0, height: 4, backgroundColor: c.primary },
+  headword: { fontSize: font.h2 + 2, fontFamily: ff.readSemi, color: c.text },
+  def: { fontSize: font.body, fontFamily: ff.medium, color: c.text, lineHeight: 24 },
+  example: { fontSize: font.small + 1, fontFamily: ff.readItalic, color: c.textMuted, lineHeight: 22 },
+  context: { fontSize: font.caption, fontFamily: ff.regular, color: c.textMuted, lineHeight: 18 },
+  muted: { fontSize: font.small, fontFamily: ff.regular, color: c.textMuted },
+  error: { fontSize: font.small, fontFamily: ff.medium, color: c.danger },
   vocabRow: { borderTopWidth: 1, borderColor: c.border, paddingTop: space.sm, gap: space.sm },
-  note: { flex: 1, fontSize: font.small, lineHeight: 20 },
+  note: { flex: 1, fontSize: font.small, fontFamily: ff.medium, lineHeight: 20 },
 }));

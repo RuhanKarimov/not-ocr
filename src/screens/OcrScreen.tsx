@@ -20,6 +20,7 @@ import {
   useStyles,
 } from '../components/ui';
 import { icon, makeStyles, radius, space, useTheme } from '../theme';
+import { useToast } from '../components/Toast';
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { useLibrary } from '../library/LibraryContext';
 import { addBook } from '../library/model';
@@ -127,6 +128,7 @@ export default function OcrScreen(props: {
   const s = useStyles();
   const os = useLocal();
   const { c } = useTheme();
+  const toast = useToast();
 
   // --- Kaydedilecek ders / bölüm (önseçim: hedef, yoksa ilk ders) ---
   const [saveBookId, setSaveBookId] = useState<string | undefined>(props.target.bookId);
@@ -388,7 +390,7 @@ export default function OcrScreen(props: {
   const copy = async (text: string) => {
     if (!text) return;
     await Clipboard.setStringAsync(text);
-    setMessage('Panoya kopyalandı.');
+    toast('Panoya kopyalandı');
   };
 
   const combinedText = items
@@ -430,6 +432,7 @@ export default function OcrScreen(props: {
       const savedIds = new Set(done.map((i) => i.id));
       if (lookup && savedIds.has(lookup.itemId)) closeLookup();
       updateItems((prev) => prev.filter((i) => !savedIds.has(i.id)));
+      toast(`${done.length} sayfa "${saveSection.title}" bölümüne kaydedildi`);
       props.nav({ name: 'book', bookId: saveBook.id });
     } catch (e: any) {
       setMessage('Kaydedilemedi: ' + String(e?.message ?? e));

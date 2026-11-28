@@ -1,168 +1,381 @@
-// Ana ekran: dersler (kitaplar) listesi.
+// Ana ekran: karşılama + istatistikler, "kaldığın yerden devam et", ders kapakları (ızgara).
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { Badge, Btn, Card, EmptyState, Field, Header, IconBtn, ItemRow, Row, Screen, useStyles } from '../components/ui';
+import { LinearGradient } from 'expo-linear-gradient';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useToast } from '../components/Toast';
+import { Badge, Btn, Card, EmptyState, Field, IconBtn, PressableScale, Row, Screen, SectionTitle, useStyles } from '../components/ui';
 import { useLibrary } from '../library/LibraryContext';
-import { addBook, bookPageCount, deleteBook, moveBook, renameBook } from '../library/model';
+import { addBook, bookPageCount, bookPageOrder, deleteBook, locatePage, moveBook, pageTitle, renameBook, type Book } from '../library/model';
 import type { Navigate } from '../navigation';
-import { makeStyles, radius, space, useTheme } from '../theme';
+import { coverColors, ff, font, icon, makeStyles, radius, shadow, space, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
+import { loadReading } from '../utils/lastRead';
 import { useVocab } from '../vocab/VocabContext';
+
+const initials = (t: string) =>
+  t
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toLocaleUpperCase('tr'))
+    .join('');
 
 export default function LibraryScreen({ nav }: { nav: Navigate }) {
   const s = useStyles();
   const ls = useLocal();
   const { c } = useTheme();
+  const toast = useToast();
+  const { width } = useWindowDimensions();
+  const twoCols = width >= 720;
   const { lib, ready, saveError, update } = useLibrary();
   const { vocab } = useVocab();
-  const learningCount = Object.values(vocab.entries).filter((e) => e.status === 'learning').length;
   const [newTitle, setNewTitle] = useState('');
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [menu, setMenu] = useState<string | null>(null);
+
+  const entries = Object.values(vocab.entries);
+  const learning = entries.filter((e) => e.status === 'learning').length;
+  const known = entries.length - learning;
+  const totalPages = Object.keys(lib.pages).length;
+
+  // ders başına sözlüğe eklenen kelime sayısı (bağlam cümlesi o dersin sayfasından)
+  const wordsByBook = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const b of lib.books) {
+      const pages = new Set(bookPageOrder(b));
+      const n = entries.filter((e) => e.senses.some((x) => x.contexts.some((cx) => cx.pageId && pages.has(cx.pageId)))).length;
+      m.set(b.id, n);
+    }
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib, vocab]);
+
+  // kaldığın yer
+  const last = loadReading().lastPageId;
+  const lastLoc = last ? locatePage(lib, last) : undefined;
+  const lastPage = last ? lib.pages[last] : undefined;
 
   const create = () => {
     if (!newTitle.trim()) return;
     update((l) => addBook(l, newTitle)[0]);
+    toast(`"${newTitle.trim()}" dersi eklendi`);
     setNewTitle('');
+    setAdding(false);
   };
   const saveRename = (id: string) => {
     update((l) => renameBook(l, id, editTitle));
     setEditing(null);
   };
 
+  const today = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+  // Telefonda dört kutu tek satırda ve küçük: dersler ilk ekranda görünsün (içerik önceliği)
+  const Stat = ({ value, label, ic }: { value: number; label: string; ic: React.ComponentProps<typeof Ionicons>['name'] }) => (
+    <View
+      style={[ls.stat, twoCols ? { flexBasis: '23%' } : ls.statCompact]}
+      accessible
+      accessibilityLabel={`${label}: ${value}`}
+    >
+      {twoCols && <Ionicons name={ic} size={icon.md} color="rgba(255,255,255,0.85)" />}
+      <Text style={[ls.statValue, !twoCols && { fontSize: font.h2 }]}>{value}</Text>
+      <Text style={[ls.statLabel, !twoCols && { fontSize: font.small }]}>{label}</Text>
+    </View>
+  );
+
+  const renderBook = (b: Book, i: number) => {
+    const count = bookPageCount(b);
+    const words = wordsByBook.get(b.id) ?? 0;
+    const [from, to] = coverColors(b.id + b.title);
+    return (
+      <View key={b.id} style={[ls.cell, twoCols && { flexBasis: '48.5%' }]}>
+        <Card style={ls.bookCard} elevation={2}>
+          <PressableScale
+            onPress={() => nav({ name: 'book', bookId: b.id })}
+            accessibilityRole="button"
+            accessibilityLabel={`${b.title} dersini aç, ${b.sections.length} bölüm, ${count} sayfa`}
+            scaleTo={0.985}
+          >
+            <LinearGradient colors={[from, to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={ls.cover}>
+              <Text style={ls.coverInitials}>{initials(b.title) || '?'}</Text>
+              <Ionicons name="book" size={72} color="rgba(255,255,255,0.14)" style={ls.coverIcon} />
+            </LinearGradient>
+            <View style={ls.bookBody}>
+              {editing === b.id ? null : (
+                <Text style={s.h3} numberOfLines={2}>
+                  {b.title}
+                </Text>
+              )}
+              <Row>
+                <Badge icon="layers-outline" label={`${b.sections.length} bölüm`} />
+                <Badge icon="document-text-outline" label={`${count} sayfa`} tone={count ? 'primary' : 'muted'} />
+                {words > 0 && <Badge icon="bookmark-outline" label={`${words} kelime`} tone="success" />}
+              </Row>
+            </View>
+          </PressableScale>
+
+          {editing === b.id && (
+            <View style={[ls.bookBody, { paddingTop: 0 }]}>
+              <Row wrap={false}>
+                <Field
+                  style={{ flex: 1 }}
+                  value={editTitle}
+                  onChangeText={setEditTitle}
+                  autoFocus
+                  onSubmitEditing={() => saveRename(b.id)}
+                  accessibilityLabel="Ders adı"
+                />
+                <Btn small variant="primary" label="Kaydet" onPress={() => saveRename(b.id)} />
+              </Row>
+            </View>
+          )}
+
+          <View style={ls.bookFoot}>
+            <Btn small variant="ghost" iconRight="arrow-forward" label="Aç" onPress={() => nav({ name: 'book', bookId: b.id })} />
+            <View style={{ flex: 1 }} />
+            {menu === b.id ? (
+              <>
+                <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
+                <IconBtn
+                  icon="chevron-down"
+                  label="Aşağı taşı"
+                  disabled={i === lib.books.length - 1}
+                  onPress={() => update((l) => moveBook(l, b.id, 1))}
+                />
+                <IconBtn
+                  icon="create-outline"
+                  label="Adını değiştir"
+                  onPress={() => {
+                    setEditing(b.id);
+                    setEditTitle(b.title);
+                    setMenu(null);
+                  }}
+                />
+                <IconBtn
+                  icon="trash-outline"
+                  tone="danger"
+                  label="Dersi sil"
+                  onPress={async () => {
+                    if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`)) {
+                      update((l) => deleteBook(l, b.id));
+                      toast('Ders silindi', 'info');
+                    }
+                  }}
+                />
+                <IconBtn icon="close" label="Menüyü kapat" onPress={() => setMenu(null)} />
+              </>
+            ) : (
+              <IconBtn icon="ellipsis-horizontal" label="Ders işlemleri" onPress={() => setMenu(b.id)} />
+            )}
+          </View>
+        </Card>
+      </View>
+    );
+  };
+
   return (
-    <Screen>
-      <Header title="Ders notlarım" subtitle="Her ders bir kitap: konu bölümleri ve sayfalar." />
+    <Screen wide>
+      {/* Karşılama */}
+      <LinearGradient
+        colors={[c.heroFrom, c.heroTo]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[ls.hero, !twoCols && { padding: space.lg, gap: space.sm }, shadow(c, 2)]}
+      >
+        <View style={ls.heroGlow} />
+        <Text style={ls.heroEyebrow}>{today}</Text>
+        <Text style={[ls.heroTitle, !twoCols && { fontSize: font.h1 }]}>İyi çalışmalar!</Text>
+        <Text style={ls.heroText}>
+          {lib.books.length
+            ? `${lib.books.length} derste ${totalPages} sayfa notun var.`
+            : 'Ders notlarını ekle, okurken bilmediğin kelimeleri sözlüğüne kaydet.'}
+        </Text>
+        <View style={ls.stats}>
+          <Stat value={lib.books.length} label="Ders" ic="library-outline" />
+          <Stat value={totalPages} label="Sayfa" ic="document-text-outline" />
+          <Stat value={learning} label="Öğreniyorum" ic="school-outline" />
+          <Stat value={known} label="Öğrendim" ic="checkmark-done-outline" />
+        </View>
+        {/* Üst/alt çubukta aynı butonlar var; burada sadece hiç not yokken ilk adımı göster */}
+        {totalPages === 0 && (
+          <Row>
+            <Btn variant="onHero" icon="add-circle-outline" label="İlk notunu ekle" onPress={() => nav({ name: 'import' })} />
+          </Row>
+        )}
+      </LinearGradient>
+
       {!!saveError && <Text style={s.error}>{saveError}</Text>}
 
-      <Row>
-        <Btn variant="primary" icon="add-circle-outline" label="Not ekle" onPress={() => nav({ name: 'import' })} />
-        <Btn
-          icon="book-outline"
-          label={learningCount ? `Sözlüğüm · ${learningCount}` : 'Sözlüğüm'}
-          accessibilityLabel={`Sözlüğüm, öğrenmekte olduğun ${learningCount} kelime`}
-          onPress={() => nav({ name: 'vocab' })}
-        />
-      </Row>
+      {/* Kaldığın yerden devam et */}
+      {lastLoc && lastPage && (
+        <PressableScale
+          onPress={() => nav({ name: 'page', pageId: last! })}
+          accessibilityRole="button"
+          accessibilityLabel={`Kaldığın yerden devam et: ${lastLoc.book.title}, ${lastLoc.section.title}`}
+          scaleTo={0.985}
+        >
+          <Card elevation={2} style={ls.continueCard}>
+            <View style={[ls.continueStripe, { backgroundColor: coverColors(lastLoc.book.id + lastLoc.book.title)[0] }]} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={s.eyebrow}>Kaldığın yerden devam et</Text>
+              <Text style={s.h3} numberOfLines={1}>
+                {lastLoc.book.title} · {lastLoc.section.title}
+              </Text>
+              <Text style={s.muted} numberOfLines={1}>
+                {pageTitle(lastPage)}
+              </Text>
+              {(() => {
+                const order = bookPageOrder(lastLoc.book);
+                const pos = order.indexOf(last!) + 1;
+                return (
+                  <View style={{ gap: 4, marginTop: 4 }}>
+                    <View style={ls.track}>
+                      <View style={[ls.fill, { width: `${Math.round((pos / order.length) * 100)}%` }]} />
+                    </View>
+                    <Text style={s.caption}>
+                      Sayfa {pos} / {order.length}
+                    </Text>
+                  </View>
+                );
+              })()}
+            </View>
+            <View style={ls.continueBtn}>
+              <Ionicons name="play" size={20} color={c.onPrimary} />
+            </View>
+          </Card>
+        </PressableScale>
+      )}
+
+      {/* Dersler */}
+      <SectionTitle
+        title="Derslerim"
+        right={!adding && lib.books.length > 0 ? <Btn small variant="ghost" icon="add" label="Yeni ders" onPress={() => setAdding(true)} /> : undefined}
+      />
 
       {!ready ? (
         <ActivityIndicator color={c.primary} />
-      ) : lib.books.length === 0 ? (
+      ) : lib.books.length === 0 && !adding ? (
         <Card>
           <EmptyState
             icon="library-outline"
-            title="Henüz ders yok"
-            text="Aşağıdan ilk dersini ekle, sonra içine konu bölümleri ve sayfalar koy."
+            title="İlk dersini oluştur"
+            text="Her ders bir kitap gibi: içine konu bölümleri ve sayfalar eklersin."
+            action={<Btn variant="primary" icon="add" label="Yeni ders" onPress={() => setAdding(true)} />}
           />
         </Card>
       ) : (
-        <View style={{ gap: space.md }}>
-          {lib.books.map((b, i) => {
-            const count = bookPageCount(b);
-            return (
-              <Card key={b.id} style={{ padding: space.md }}>
-                {editing === b.id ? (
-                  <Row wrap={false}>
-                    <Field
-                      style={{ flex: 1 }}
-                      value={editTitle}
-                      onChangeText={setEditTitle}
-                      autoFocus
-                      onSubmitEditing={() => saveRename(b.id)}
-                      accessibilityLabel="Ders adı"
-                    />
-                    <Btn small variant="primary" label="Kaydet" onPress={() => saveRename(b.id)} />
-                    <IconBtn icon="close" label="Vazgeç" onPress={() => setEditing(null)} />
-                  </Row>
-                ) : (
-                  <ItemRow
-                    main={
-                    <Pressable
-                      onPress={() => nav({ name: 'book', bookId: b.id })}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${b.title} dersini aç, ${b.sections.length} bölüm, ${count} sayfa`}
-                      style={({ pressed, hovered }: any) => [
-                        ls.bookMain,
-                        (hovered || pressed) && { opacity: 0.8 },
-                      ]}
-                    >
-                      <View style={ls.bookIcon}>
-                        <Ionicons name="book" size={22} color={c.primary} />
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={s.h3} numberOfLines={2}>
-                          {b.title}
-                        </Text>
-                        <Row>
-                          <Badge label={`${b.sections.length} bölüm`} />
-                          <Badge label={`${count} sayfa`} tone={count ? 'primary' : 'muted'} />
-                        </Row>
-                      </View>
-                    </Pressable>
-                    }
-                    actions={
-                    <>
-                    <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
-                    <IconBtn
-                      icon="chevron-down"
-                      label="Aşağı taşı"
-                      disabled={i === lib.books.length - 1}
-                      onPress={() => update((l) => moveBook(l, b.id, 1))}
-                    />
-                    <IconBtn
-                      icon="create-outline"
-                      label="Adını değiştir"
-                      onPress={() => {
-                        setEditing(b.id);
-                        setEditTitle(b.title);
-                      }}
-                    />
-                    <IconBtn
-                      icon="trash-outline"
-                      tone="danger"
-                      label="Dersi sil"
-                      onPress={async () => {
-                        if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`))
-                          update((l) => deleteBook(l, b.id));
-                      }}
-                    />
-                    </>
-                    }
-                  />
-                )}
+        <View style={ls.grid}>
+          {lib.books.map(renderBook)}
+          {adding && (
+            <View style={[ls.cell, twoCols && { flexBasis: '48.5%' }]}>
+              <Card tone="primary" style={{ gap: space.md }}>
+                <Text style={s.label}>Yeni ders</Text>
+                <Field
+                  value={newTitle}
+                  onChangeText={setNewTitle}
+                  placeholder="ör. Biyoloji 101"
+                  autoFocus
+                  onSubmitEditing={create}
+                  accessibilityLabel="Yeni ders adı"
+                />
+                <Row>
+                  <Btn variant="primary" icon="add" label="Oluştur" onPress={create} disabled={!newTitle.trim()} />
+                  <Btn variant="ghost" label="Vazgeç" onPress={() => setAdding(false)} />
+                </Row>
               </Card>
-            );
-          })}
+            </View>
+          )}
+          {!adding && lib.books.length > 0 && (
+            <Pressable
+              onPress={() => setAdding(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Yeni ders ekle"
+              style={({ hovered }: any) => [ls.cell, ls.addCell, twoCols && { flexBasis: '48.5%' }, hovered && { borderColor: c.primary, backgroundColor: c.primarySoft }]}
+            >
+              <Ionicons name="add-circle-outline" size={28} color={c.primary} />
+              <Text style={[s.label, { color: c.primary }]}>Yeni ders ekle</Text>
+            </Pressable>
+          )}
         </View>
       )}
-
-      <Card>
-        <Text style={s.label}>Yeni ders</Text>
-        <Row wrap={false}>
-          <Field
-            style={{ flex: 1 }}
-            value={newTitle}
-            onChangeText={setNewTitle}
-            placeholder="ör. Biyoloji 101"
-            onSubmitEditing={create}
-            accessibilityLabel="Yeni ders adı"
-          />
-          <Btn icon="add" label="Ekle" onPress={create} disabled={!newTitle.trim()} />
-        </Row>
-      </Card>
     </Screen>
   );
 }
 
 const useLocal = makeStyles((c) => ({
-  bookMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
-  bookIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.sm,
-    backgroundColor: c.primarySoft,
+  hero: { borderRadius: radius.lg + 4, padding: space.xl, gap: space.md, overflow: 'hidden' },
+  heroGlow: {
+    position: 'absolute',
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    top: -90,
+    right: -70,
+  },
+  heroEyebrow: { color: 'rgba(255,255,255,0.8)', fontSize: font.caption, fontFamily: ff.bold, letterSpacing: 1, textTransform: 'uppercase' },
+  heroTitle: { color: c.onHero, fontSize: font.display, fontFamily: ff.xbold, letterSpacing: -0.8 },
+  heroText: { color: 'rgba(255,255,255,0.9)', fontSize: font.body, fontFamily: ff.medium, lineHeight: 22, maxWidth: 520 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginVertical: space.xs },
+  stat: {
+    flexGrow: 1,
+    backgroundColor: 'rgba(255,255,255,0.13)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: radius.md,
+    padding: space.md,
+    gap: 2,
+  },
+  // telefonda 2×2, sayı + etiket yan yana: etiketler kesilmeden sığar
+  statCompact: {
+    flexBasis: '47%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+  },
+  statValue: { color: c.onHero, fontSize: font.h1, fontFamily: ff.xbold, letterSpacing: -0.5 },
+  statLabel: { color: 'rgba(255,255,255,0.85)', fontSize: font.caption, fontFamily: ff.semibold },
+  continueCard: { flexDirection: 'row', alignItems: 'center', gap: space.lg, overflow: 'hidden', paddingLeft: space.xl },
+  continueStripe: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 6 },
+  continueBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: c.primary,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow(c, 2),
+  },
+  track: { height: 6, borderRadius: radius.pill, backgroundColor: c.cardAlt, overflow: 'hidden' },
+  fill: { height: 6, borderRadius: radius.pill, backgroundColor: c.primary },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.lg, justifyContent: 'space-between' },
+  cell: { flexBasis: '100%', flexGrow: 0 },
+  bookCard: { padding: 0, gap: 0, overflow: 'hidden' },
+  cover: { height: 112, padding: space.lg, justifyContent: 'flex-end', overflow: 'hidden' },
+  coverInitials: { color: '#fff', fontSize: 34, fontFamily: ff.xbold, letterSpacing: -1 },
+  coverIcon: { position: 'absolute', right: -6, top: -4, transform: [{ rotate: '-12deg' }] },
+  bookBody: { padding: space.lg, paddingBottom: space.sm, gap: space.sm },
+  bookFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: space.sm,
+    paddingBottom: space.sm,
+    flexWrap: 'wrap',
+  },
+  addCell: {
+    minHeight: 120,
+    borderRadius: radius.lg,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: c.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    padding: space.lg,
   },
 }));
