@@ -189,16 +189,17 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
 }
 
 const useLocal = makeStyles((c) => ({
-  swatchRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  swatchRow: { flexDirection: 'row', gap: space.xs },
   swatchItem: {
     alignItems: 'center',
     gap: 6,
     padding: space.sm,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.xs,
     borderRadius: radius.md,
     borderWidth: 2,
     borderColor: 'transparent',
-    minWidth: 76,
+    flex: 1, // dört renk telefonda tek satıra sığsın
+    maxWidth: 96,
   },
   swatch: { width: 40, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   swatchLabel: { fontSize: font.small, fontFamily: ff.medium, color: c.textMuted },

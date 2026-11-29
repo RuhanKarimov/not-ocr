@@ -464,7 +464,6 @@ export default function OcrScreen(props: {
   return (
     <Screen footer={footer}>
       <Header
-        back={{ label: 'Dersler', onPress: () => props.nav({ name: 'library' }) }}
         title="Not ekle"
         subtitle="Fotoğraf ya da PDF'i metne çevir, sonra bir dersin bölümüne kaydet."
       />

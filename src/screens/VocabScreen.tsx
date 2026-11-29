@@ -177,7 +177,6 @@ export default function VocabScreen({ nav }: { nav: Navigate }) {
   return (
     <Screen>
       <Header
-        back={{ label: 'Dersler', onPress: () => nav({ name: 'library' }) }}
         title="Sözlüğüm"
         subtitle="Okurken kaydettiğin kelimeler. Bir kelimenin her anlamı ayrı tutulur, altında notlarında geçtiği cümleler."
       />

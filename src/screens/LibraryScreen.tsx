@@ -86,10 +86,72 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
     </View>
   );
 
+  // Telefon: ders = kompakt satır (küçük kapak + ad + sayılar); birden çok ders ilk ekranda görünsün
+  const renderBookRow = (b: Book, i: number, count: number, words: number, from: string, to: string) => (
+    <View key={b.id} style={ls.cell}>
+      <Card style={ls.rowCard}>
+        <Pressable
+          onPress={() => nav({ name: 'book', bookId: b.id })}
+          accessibilityRole="button"
+          accessibilityLabel={`${b.title} dersini aç, ${b.sections.length} bölüm, ${count} sayfa`}
+          style={({ pressed }) => [ls.rowMain, pressed && { backgroundColor: c.cardAlt }]}
+        >
+          <LinearGradient colors={[from, to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={ls.thumb}>
+            <Text style={ls.thumbText}>{initials(b.title) || '?'}</Text>
+          </LinearGradient>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={s.h3} numberOfLines={1}>
+              {b.title}
+            </Text>
+            <Text style={s.caption} numberOfLines={1}>
+              {b.sections.length} bölüm · {count} sayfa{words > 0 ? ` · ${words} kelime` : ''}
+            </Text>
+          </View>
+          <IconBtn icon="ellipsis-vertical" label="Ders işlemleri" active={menu === b.id} onPress={() => setMenu(menu === b.id ? null : b.id)} />
+        </Pressable>
+        {editing === b.id && (
+          <Row wrap={false} style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
+            <Field style={{ flex: 1 }} value={editTitle} onChangeText={setEditTitle} autoFocus onSubmitEditing={() => saveRename(b.id)} accessibilityLabel="Ders adı" />
+            <Btn small variant="primary" label="Kaydet" onPress={() => saveRename(b.id)} />
+          </Row>
+        )}
+        {menu === b.id && bookMenu(b, i, count)}
+      </Card>
+    </View>
+  );
+
+  const bookMenu = (b: Book, i: number, count: number) => (
+    <Row style={ls.menuRow}>
+      <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
+      <IconBtn icon="chevron-down" label="Aşağı taşı" disabled={i === lib.books.length - 1} onPress={() => update((l) => moveBook(l, b.id, 1))} />
+      <IconBtn
+        icon="create-outline"
+        label="Adını değiştir"
+        onPress={() => {
+          setEditing(b.id);
+          setEditTitle(b.title);
+          setMenu(null);
+        }}
+      />
+      <IconBtn
+        icon="trash-outline"
+        tone="danger"
+        label="Dersi sil"
+        onPress={async () => {
+          if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`)) {
+            update((l) => deleteBook(l, b.id));
+            toast('Ders silindi', 'info');
+          }
+        }}
+      />
+    </Row>
+  );
+
   const renderBook = (b: Book, i: number) => {
     const count = bookPageCount(b);
     const words = wordsByBook.get(b.id) ?? 0;
     const [from, to] = coverColors(b.id + b.title);
+    if (!twoCols) return renderBookRow(b, i, count, words, from, to);
     return (
       <View key={b.id} style={[ls.cell, twoCols && { flexBasis: '48.5%' }]}>
         <Card style={ls.bookCard} elevation={2}>
@@ -178,7 +240,37 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
 
   return (
     <Screen wide>
-      {/* Karşılama */}
+      {/* Karşılama: telefonda sade başlık (içerik önde), genişte renkli blok */}
+      {!twoCols ? (
+        <View style={{ gap: space.md }}>
+          <View style={{ gap: 2 }}>
+            <Text style={s.eyebrow}>{today}</Text>
+            <Text style={s.h1} accessibilityRole="header">
+              İyi çalışmalar!
+            </Text>
+          </View>
+          <View style={ls.flatStats}>
+            {[
+              [lib.books.length, 'Ders'],
+              [totalPages, 'Sayfa'],
+              [learning, 'Öğreniyor'],
+              [known, 'Öğrendim'],
+            ].map(([v, l]) => (
+              <View key={l} style={ls.flatStat} accessible accessibilityLabel={`${l}: ${v}`}>
+                <Text style={ls.flatValue}>{v}</Text>
+                <Text style={s.caption} numberOfLines={1}>
+                  {l}
+                </Text>
+              </View>
+            ))}
+          </View>
+          {totalPages === 0 && (
+            <Row>
+              <Btn variant="primary" icon="add-circle-outline" label="İlk notunu ekle" onPress={() => nav({ name: 'import' })} />
+            </Row>
+          )}
+        </View>
+      ) : (
       <LinearGradient
         colors={[c.heroFrom, c.heroTo]}
         start={{ x: 0, y: 0 }}
@@ -206,6 +298,7 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
           </Row>
         )}
       </LinearGradient>
+      )}
 
       {!!saveError && <Text style={s.error}>{saveError}</Text>}
 
@@ -267,7 +360,7 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
           />
         </Card>
       ) : (
-        <View style={ls.grid}>
+        <View style={[ls.grid, !twoCols && { gap: space.md }]}>
           {lib.books.map(renderBook)}
           {adding && (
             <View style={[ls.cell, twoCols && { flexBasis: '48.5%' }]}>
@@ -293,7 +386,7 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
               onPress={() => setAdding(true)}
               accessibilityRole="button"
               accessibilityLabel="Yeni ders ekle"
-              style={({ hovered }: any) => [ls.cell, ls.addCell, twoCols && { flexBasis: '48.5%' }, hovered && { borderColor: c.primary, backgroundColor: c.primarySoft }]}
+              style={({ hovered }: any) => [ls.cell, ls.addCell, twoCols ? { flexBasis: '48.5%' } : ls.addRow, hovered && { borderColor: c.primary, backgroundColor: c.primarySoft }]}
             >
               <Ionicons name="add-circle-outline" size={28} color={c.primary} />
               <Text style={[s.label, { color: c.primary }]}>Yeni ders ekle</Text>
@@ -356,6 +449,14 @@ const useLocal = makeStyles((c) => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.lg, justifyContent: 'space-between' },
   cell: { flexBasis: '100%', flexGrow: 0 },
   bookCard: { padding: 0, gap: 0, overflow: 'hidden' },
+  rowCard: { padding: 0, gap: 0, overflow: 'hidden' },
+  rowMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, paddingRight: space.xs },
+  thumb: { width: 52, height: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  thumbText: { color: c.onHero, fontSize: font.h3, fontFamily: ff.xbold },
+  menuRow: { paddingHorizontal: space.sm, paddingBottom: space.sm, justifyContent: 'flex-end' },
+  flatStats: { flexDirection: 'row', backgroundColor: c.card, borderRadius: radius.lg, borderWidth: 1, borderColor: c.border, paddingVertical: space.md },
+  flatStat: { flex: 1, alignItems: 'center', gap: 2 },
+  flatValue: { fontSize: font.h2, fontFamily: ff.xbold, color: c.text },
   cover: { height: 112, padding: space.lg, justifyContent: 'flex-end', overflow: 'hidden' },
   coverInitials: { color: '#fff', fontSize: 34, fontFamily: ff.xbold, letterSpacing: -1 },
   coverIcon: { position: 'absolute', right: -6, top: -4, transform: [{ rotate: '-12deg' }] },
@@ -367,6 +468,7 @@ const useLocal = makeStyles((c) => ({
     paddingBottom: space.sm,
     flexWrap: 'wrap',
   },
+  addRow: { minHeight: 60, flexDirection: 'row', padding: space.md },
   addCell: {
     minHeight: 120,
     borderRadius: radius.lg,

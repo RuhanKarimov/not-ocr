@@ -6,6 +6,7 @@ import React, { useEffect, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Animated,
+  Platform,
   Pressable,
   ScrollView,
   Switch,
@@ -151,7 +152,8 @@ export function Header(props: {
           style={({ pressed, hovered }: any) => [s.backLink, (pressed || hovered) && { opacity: 0.7 }]}
           hitSlop={8}
         >
-          <Ionicons name="chevron-back" size={icon.md} color={c.primary} />
+          {/* Android'de platformun geri oku, web'de ‹ */}
+          <Ionicons name={Platform.OS === 'android' ? 'arrow-back' : 'chevron-back'} size={icon.md} color={c.primary} />
           <Text style={s.backText} numberOfLines={1}>
             {props.back.label}
           </Text>
@@ -340,7 +342,7 @@ export function Segmented<T extends string>(props: {
             accessibilityState={{ selected: on }}
             style={[s.segmentItem, on && s.segmentItemOn]}
           >
-            <Text style={[s.segmentText, on && s.segmentTextOn]} numberOfLines={1}>
+            <Text style={[s.segmentText, on && s.segmentTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
               {o.label}
             </Text>
           </Pressable>
@@ -580,7 +582,8 @@ export const useStyles = makeStyles((c) => ({
   },
   segmentItem: {
     minHeight: 36,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.sm + 2,
+    flexGrow: 1,
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
