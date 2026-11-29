@@ -104,7 +104,7 @@ export default function OcrScreen(props: {
   const [settings, setSettings] = useState<OcrSettings>(loadSettings);
 
   // Sunucuda hangi bulut özellikleri açık (adres değişince yeniden sorulur)
-  const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false });
+  const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false, tts: false });
   useEffect(() => {
     let alive = true;
     resetCapabilities();

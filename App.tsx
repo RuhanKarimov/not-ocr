@@ -9,13 +9,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, BackHandler, Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DialogProvider } from './src/components/Dialog';
 import { NavBar, TABBAR_HEIGHT } from './src/components/NavBar';
-import { ToastProvider } from './src/components/Toast';
-import { LibraryProvider } from './src/library/LibraryContext';
+import { ToastProvider, useToast } from './src/components/Toast';
+import { LibraryProvider, useLibrary } from './src/library/LibraryContext';
+import { locatePage } from './src/library/model';
 import type { Route } from './src/navigation';
 import BookScreen from './src/screens/BookScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
@@ -103,6 +104,7 @@ function Shell() {
   const insets = useSafeAreaInsets();
   const narrow = useNarrow();
   const { vocab } = useVocab();
+  const { lib } = useLibrary();
   const learning = Object.values(vocab.entries).filter((e) => e.status === 'learning').length;
   const [route, setRoute] = useState<Route>(() => (IS_WEB && window.history.state?.route) || { name: 'library' });
   // "Not ekle" ekranının son hedefi; ekran gizlense de açık kalır (OCR kuyruğu kaybolmasın)
@@ -124,8 +126,20 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Mobil: ekran geçmişi (Android geri tuşu için)
+  const stack = useRef<Route[]>([route]);
+  const same = (a: Route, b: Route) => JSON.stringify(a) === JSON.stringify(b);
+
   const nav = (r: Route) => {
     if (r.name === 'import') setImportTarget({ bookId: r.bookId, sectionId: r.sectionId });
+    if (!IS_WEB) {
+      const st = stack.current;
+      const top = st[st.length - 1];
+      const at = st.findIndex((x) => same(x, r));
+      if (at >= 0) st.length = at + 1; // zaten geçmişte olan ekrana dönülüyor (ör. alt sekme)
+      else if (top.name === 'page' && r.name === 'page') st[st.length - 1] = r; // sayfa çevirme: geri → içindekiler
+      else st.push(r);
+    }
     if (IS_WEB) {
       // aynı ekrana tekrar gidiliyorsa geçmişi şişirme
       const same = JSON.stringify(window.history.state?.route) === JSON.stringify(r);
@@ -133,6 +147,23 @@ function Shell() {
       else window.history.pushState({ route: r }, '');
     }
     setRoute(r);
+  };
+
+  /** Geri: bir önceki ekran; geçmiş boşsa ana ekran; ana ekrandaysa false (çıkış) */
+  const back = (): boolean => {
+    const st = stack.current;
+    if (st.length > 1) {
+      st.pop();
+    } else if (st[0].name !== 'library') {
+      // geçmiş yoksa üst ekrana çık: sayfa → ders, diğerleri → ana ekran
+      const cur = st[0];
+      const bookId = cur.name === 'page' ? locatePage(lib, cur.pageId)?.book.id : undefined;
+      st[0] = bookId ? { name: 'book', bookId } : { name: 'library' };
+    } else return false;
+    const r = st[st.length - 1];
+    if (r.name === 'import') setImportTarget({ bookId: r.bookId, sectionId: r.sectionId });
+    setRoute(r);
+    return true;
   };
 
   let screen: React.ReactNode = null;
@@ -161,6 +192,7 @@ function Shell() {
     // okuma ekranında bildirim, alttaki sayfa çubuğunun üstünde çıksın
     <ToastProvider bottomOffset={route.name === 'page' ? 100 : bottomPad + 24}>
       <View style={{ flex: 1, backgroundColor: c.bg }}>
+        {!IS_WEB && <BackButton onBack={back} />}
         {showNav && !narrow && <NavBar route={route} nav={nav} badge={learning} />}
         <View style={{ flex: 1, paddingBottom: bottomPad }}>
           {screen}
@@ -172,4 +204,25 @@ function Shell() {
       </View>
     </ToastProvider>
   );
+}
+
+/** Android geri tuşu: önceki ekran; ana ekranda iki kez basınca çıkış */
+function BackButton({ onBack }: { onBack: () => boolean }) {
+  const toast = useToast();
+  const ref = useRef(onBack);
+  ref.current = onBack;
+  const lastPress = useRef(0);
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (ref.current()) return true;
+      const now = Date.now();
+      if (now - lastPress.current < 2000) return false; // varsayılan: uygulamayı kapat
+      lastPress.current = now;
+      toast('Çıkmak için tekrar geri bas', 'info');
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }

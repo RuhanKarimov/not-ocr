@@ -13,6 +13,11 @@ export function loadSettings(): OcrSettings {
     delete s.engine;
     saveJSON(SETTINGS_KEY, s);
   }
+  // v2: basılı notlara göre yeni varsayılanlar (bir kez uygulanır, sonra kullanıcı değiştirebilir)
+  if (!s.v2) {
+    Object.assign(s, { docType: 'printed', mergeLines: true, v2: true });
+    saveJSON(SETTINGS_KEY, s);
+  }
   return s;
 }
 

@@ -158,6 +158,7 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
             <>
               <Badge label={`Kelime anlamı ${caps.define ? 'açık' : 'kapalı'}`} tone={caps.define ? 'primary' : 'warning'} />
               <Badge label={`Google Vision ${caps.vision ? 'açık' : 'kapalı'}`} tone={caps.vision ? 'primary' : 'muted'} />
+              <Badge label={`Seslendirme ${caps.tts ? 'açık' : 'kapalı'}`} tone={caps.tts ? 'primary' : 'muted'} />
             </>
           )}
         </Row>

@@ -1,5 +1,20 @@
 // Kütüphane veri modeli: Ders (kitap) → Bölüm (konu başlığı) → Sayfa.
 // Sıra dizilerle tutulur (books, sections, pageIds). Fonksiyonlar saftır: yeni nesne döndürür.
+import { DEFAULT_NARRATOR, VOICES, isNarrator, type Gender } from '../speech/voices';
+
+/** Seslendirme için sayfanın konuşmacılara bölünmüş hâli */
+export interface ScriptSegment {
+  speaker: string;
+  gender: Gender;
+  text: string;
+}
+
+/** Bir karakter ve ona verilen ses (ders boyunca aynı kalır) */
+export interface CastMember {
+  name: string;
+  gender: Gender;
+  voice: string;
+}
 
 export interface Page {
   id: string;
@@ -13,6 +28,8 @@ export interface Page {
   engine?: string;
   confidence?: number;
   createdAt: number;
+  /** Seslendirme bölümlemesi; hash metnin özeti (metin değişince yeniden bölünür) */
+  script?: { hash: string; segments: ScriptSegment[] };
 }
 
 export interface Section {
@@ -26,6 +43,9 @@ export interface Book {
   title: string;
   sections: Section[];
   createdAt: number;
+  /** Karakterler ve sesleri (tüm sayfalarda aynı karakter aynı sesle okunur) */
+  cast?: CastMember[];
+  narratorVoice?: string;
 }
 
 export interface Library {
@@ -196,6 +216,43 @@ export function movePageTo(lib: Library, pageId: string, bookId: string, section
     mapSection(b, sectionId, (s) => ({ ...s, pageIds: [...s.pageIds, pageId] }))
   );
 }
+
+// --- seslendirme: karakterler ve sesleri ---
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Konuşmacının sesi: anlatıcı → dersin anlatıcı sesi, karakter → kendi sesi */
+export function voiceFor(book: Book, speaker: string): string {
+  if (isNarrator(speaker)) return book.narratorVoice ?? DEFAULT_NARRATOR;
+  return book.cast?.find((m) => sameName(m.name, speaker))?.voice ?? book.narratorVoice ?? DEFAULT_NARRATOR;
+}
+
+/**
+ * Yeni karakterleri derse ekler ve cinsiyetine uygun, en az kullanılan sesi verir
+ * (mümkünse anlatıcının sesinden farklı). Var olan karakterin sesi DEĞİŞMEZ.
+ */
+export function mergeCast(lib: Library, bookId: string, segments: ScriptSegment[]): Library {
+  return mapBook(lib, bookId, (b) => {
+    const cast = [...(b.cast ?? [])];
+    const narrator = b.narratorVoice ?? DEFAULT_NARRATOR;
+    for (const seg of segments) {
+      if (isNarrator(seg.speaker) || cast.some((m) => sameName(m.name, seg.speaker))) continue;
+      const pool = VOICES.filter((v) => seg.gender === 'unknown' || v.gender === seg.gender);
+      const uses = (id: string) => cast.filter((m) => m.voice === id).length + (id === narrator ? 0.5 : 0);
+      const voice = pool.reduce((best, v) => (uses(v.id) < uses(best.id) ? v : best), pool[0]).id;
+      cast.push({ name: seg.speaker.trim(), gender: seg.gender, voice });
+    }
+    return cast.length === (b.cast?.length ?? 0) ? b : { ...b, cast };
+  });
+}
+
+export const setCastVoice = (lib: Library, bookId: string, name: string, voice: string) =>
+  mapBook(lib, bookId, (b) => ({
+    ...b,
+    cast: (b.cast ?? []).map((m) => (sameName(m.name, name) ? { ...m, voice } : m)),
+  }));
+
+export const setNarratorVoice = (lib: Library, bookId: string, voice: string) =>
+  mapBook(lib, bookId, (b) => ({ ...b, narratorVoice: voice }));
 
 export function deletePage(lib: Library, pageId: string): [Library, string[]] {
   const loc = locatePage(lib, pageId);

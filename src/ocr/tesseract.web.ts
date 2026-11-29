@@ -50,11 +50,14 @@ async function getWorker(lang: LangCode): Promise<any> {
   workerLang = lang;
   workerPromise = (async () => {
     const T = await loadTesseract();
-    return T.createWorker(lang.split('+'), 1 /* OEM LSTM */, {
+    const worker = await T.createWorker(lang.split('+'), 1 /* OEM LSTM */, {
       logger: (m: { status: string; progress: number }) => {
         if (currentProgress) currentProgress(m.progress ?? 0, STAGES[m.status] ?? m.status);
       },
     });
+    // Basılı sayfa: otomatik sayfa düzeni (PSM 3) + DPI bilgisi olmayan fotoğraflarda 300 varsay
+    await worker.setParameters({ tessedit_pageseg_mode: '3', user_defined_dpi: '300' });
+    return worker;
   })();
   workerPromise.catch(() => {
     workerPromise = null;

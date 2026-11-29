@@ -39,7 +39,24 @@ export async function recognizeTesseract(
   onProgress?.(0.2, 'Metin okunuyor');
   const res = await m.recognizeText(String(input));
   onProgress?.(1, 'Tamam');
-  // bloklar arasında boş satır: paragraflar korunsun
-  const text = res.blocks.length ? res.blocks.map((b) => b.lines.map((l) => l.text).join('\n')).join('\n\n') : res.text;
-  return { text };
+  return { text: res.blocks.length ? joinLines(res.blocks.flatMap((b) => b.lines)) : res.text };
+}
+
+type Line = { text: string; boundingBox: { y: number; height: number } };
+
+/**
+ * ML Kit seyrek aralıklı basılı sayfada her satırı ayrı blok sayabiliyor. Boş satırı (paragraf)
+ * sadece satırlar arası boşluk sayfanın tipik aralığından belirgin büyükse koy.
+ */
+function joinLines(lines: Line[]): string {
+  if (lines.length < 2) return lines.map((l) => l.text).join('\n');
+  const median = (xs: number[]) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const gaps = lines.slice(1).map((l, i) => l.boundingBox.y - (lines[i].boundingBox.y + lines[i].boundingBox.height));
+  const typical = Math.max(0, median(gaps));
+  const lineH = median(lines.map((l) => l.boundingBox.height));
+  let out = lines[0].text;
+  lines.slice(1).forEach((l, i) => {
+    out += (gaps[i] > typical * 1.5 + lineH * 0.5 ? '\n\n' : '\n') + l.text;
+  });
+  return out;
 }

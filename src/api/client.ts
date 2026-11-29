@@ -25,6 +25,8 @@ export interface Capabilities {
   vision: boolean;
   /** Anthropic anahtarı sunucuda tanımlı (kelime anlamı) */
   define: boolean;
+  /** Seslendirme (Anthropic + Gemini anahtarları) */
+  tts: boolean;
 }
 
 export async function apiPost<T>(url: string | undefined, path: string, body: unknown): Promise<T> {
@@ -44,7 +46,11 @@ export async function apiPost<T>(url: string | undefined, path: string, body: un
   } catch {
     // JSON olmayan cevap
   }
-  if (!res.ok) throw new Error(data?.error || `Sunucu hatası (${res.status}).`);
+  if (!res.ok)
+    throw Object.assign(new Error(data?.error || `Sunucu hatası (${res.status}).`), {
+      status: res.status,
+      retryAfter: typeof data?.retry_after === 'number' ? data.retry_after : undefined,
+    });
   return data as T;
 }
 
@@ -58,11 +64,11 @@ export function getCapabilities(url?: string): Promise<Capabilities> {
   const p = fetch(base + '/api/health')
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((j: any) => {
-      const caps = { online: true, vision: !!j.vision, define: !!j.define };
+      const caps = { online: true, vision: !!j.vision, define: !!j.define, tts: !!j.tts };
       capsCache.set(base, { at: Infinity, p: Promise.resolve(caps) }); // başarılıysa kalıcı
       return caps;
     })
-    .catch(() => ({ online: false, vision: false, define: false }));
+    .catch(() => ({ online: false, vision: false, define: false, tts: false }));
   capsCache.set(base, { at: Date.now(), p });
   return p;
 }

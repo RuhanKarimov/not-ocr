@@ -1,6 +1,15 @@
 const LETTER = 'A-Za-zÇĞİÖŞÜçğıöşüÂâÎîÛû';
 const HYPHEN_BREAK = new RegExp(`([${LETTER}])-\\n([a-zçğıöşüâîû])`, 'g');
 
+/** Ligatür düşmesiyle oluşan, İngilizcede kelime olmayan sık hatalar → doğrusu */
+const LIGATURE_FIX: Record<string, string> = {
+  fve: 'five', frst: 'first', fnd: 'find', fnds: 'finds', fnal: 'final', fnally: 'finally', fne: 'fine',
+  fnish: 'finish', fnished: 'finished', fgure: 'figure', fle: 'file', fles: 'files', flm: 'film', flms: 'films',
+  fsh: 'fish', feld: 'field', ofce: 'office', ofcer: 'officer', difcult: 'difficult', efcient: 'efficient',
+  profle: 'profile', confdent: 'confident', frefghter: 'firefighter', fghter: 'fighter',
+};
+const LIGATURE_RE = new RegExp(`\\b(${Object.keys(LIGATURE_FIX).join('|')})\\b`, 'gi');
+
 /**
  * OCR çıktısını temizler.
  * mergeLines=true: satır sonunda bölünmüş kelimeleri birleştirir (infor-\nmation -> information)
@@ -14,10 +23,26 @@ export function cleanText(raw: string, mergeLines: boolean): string {
     // Tesseract madde imini (•) sık sık « + * © gibi okur: satır başında tek işaret + boşluk → •
     .replace(/^[ \t]*[«»•·●▪◦©®¢*+][ \t]+/gm, '• ');
 
+  // Basılı İngilizce metinde Tesseract tek başına "I" zamirini sık sık "|" okur
+  t = t.replace(/(^|[\s"“])\|(?=[\s'’])/gm, '$1I');
+  // Basılı yazıdaki "fi/fl" bitişik harfi (ligatür) OCR'da düşer: five → fve, first → frst
+  t = t.replace(LIGATURE_RE, (w) => {
+    const fixed = LIGATURE_FIX[w.toLowerCase()];
+    return w[0] === w[0].toUpperCase() ? fixed[0].toUpperCase() + fixed.slice(1) : fixed;
+  });
+  t = t.replace(/\b([a-z]{4,}i)fc(s?)\b/g, '$1fic$2'); // specifc, scientifc → specific, scientific
+
   if (mergeLines) {
     t = t.replace(HYPHEN_BREAK, '$1$2');
-    // madde satırları ayrı kalsın
-    t = t.replace(/([^\n])\n(?!\n|• )/g, '$1 ');
+    // paragraf içi satır sonlarını birleştir; madde ve diyalog satırları ayrı kalsın
+    const lines = t.split('\n');
+    const out: string[] = [];
+    for (const line of lines) {
+      const prev = out[out.length - 1];
+      if (prev != null && prev.trim() && line.trim() && !keepBreak(prev, line)) out[out.length - 1] = `${prev} ${line.trim()}`;
+      else out.push(line);
+    }
+    t = out.join('\n');
   }
 
   return t
@@ -25,6 +50,27 @@ export function cleanText(raw: string, mergeLines: boolean): string {
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
+
+/**
+ * Satır sonu korunmalı mı: madde (•), diyalog satırı (- / — / tırnak ile başlayan),
+ * konuşmacı etiketi ("Tom:", "A:") ya da önceki satır ":" ile bitiyorsa ("A bunu dedi (erkek):").
+ */
+function keepBreak(prev: string, line: string): boolean {
+  const l = line.trimStart();
+  const p = prev.trim();
+  return (
+    isDialogueStart(l) ||
+    /:\s*$/.test(p) ||
+    // replik cümleyle bittiyse sonraki satır (anlatım) repliğe eklenmesin
+    (isDialogueStart(p) && /[.!?"”’]$/.test(p)) ||
+    // kısa, noktalamasız satır + büyük harfle başlayan satır: başlık
+    (p.length < 50 && !/[.,;:!?"”’-]$/.test(p) && /^[A-ZÇĞİÖŞÜ0-9]/.test(l))
+  );
+}
+
+/** Madde, tire/tırnakla başlayan replik ya da "Tom:" / "A (erkek):" gibi konuşmacı etiketi */
+const isDialogueStart = (l: string) =>
+  /^(• |[-–—―"“‘'])/.test(l) || /^[A-ZÇĞİÖŞÜ][\p{L}.' -]{0,24}(\([^)]{1,20}\))?\s*:/u.test(l);
 
 /** start konumundaki kelimeyi içeren cümleyi döndürür (anlam bağlamı için). */
 export function sentenceAt(text: string, start: number): string {

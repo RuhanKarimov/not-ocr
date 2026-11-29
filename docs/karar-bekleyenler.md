@@ -25,7 +25,10 @@ neden sana bıraktığımı yazdım. Bakıp dönünce devam ederim.
 | 15 | **Mobilde PDF** | Yok (sadece web) | Telefonda PDF sayfasını görsele çevirmek ek bir yerel kütüphane gerektiriyor. Gerekli mi? |
 | 17 | ~~Klasör adındaki Türkçe karakterler~~ | **Çözüldü:** klasör `ingilizce_ogrenme_programi` olarak yeniden adlandırıldı. Derleme için Android Studio'nun Java 21'i kullanılıyor. | — |
 | 18 | ~~Windows 260 karakter yol sınırı~~ | **Çözüldü:** Windows'ta uzun yol desteği açıldı, SDK'daki ninja 1.13.2 ile değiştirildi (`cmake\3.22.1\bin`, eskisi `ninja-1.10.2.exe.bak`). | — |
-| 16 | **iOS** | Kod iOS'a uygun ama derleme için Mac ya da EAS (Expo bulut derleme) hesabı gerekiyor | Hesap ve maliyet kararı senin. |
+| 16 | ~~iOS~~ | **Kapsam dışı:** sadece Android. | — |
+| 19 | ~~Seslendirme servisi~~ | **Çözüldü:** Deepgram Aura-2 (`DEEPGRAM_API_KEY`); telefonda 6 parçalı diyalog beklemesiz, her karakter kendi sesiyle okundu. Gemini yedek olarak duruyor. ~1000 harf ≈ 0,03 $ (kayıt kredisinden düşer). | — |
+| 20 | **Kablosuz kullanım** | Bağımsız APK'da kod telefonda; ama kelime anlamı ve seslendirme bilgisayardaki sunucuya USB (`adb reverse`) ile ulaşıyor. | Kablosuz için sunucuyu Cloudflare'e yayına almak gerekiyor (#9, hesap senin). |
+| 21 | **Web'de ses önbelleği** | Telefonda üretilen sesler dosyada saklanıyor (tekrar dinlemek ücretsiz); web'de sadece sayfa açıkken bellekte. | Web'de de kalıcı olsun mu (IndexedDB)? |
 
 ## Önceki adımlardan kalanlar
 
@@ -34,4 +37,4 @@ neden sana bıraktığımı yazdım. Bakıp dönünce devam ederim.
 | 8 | El yazısı için bulut OCR | Şimdilik yok (Tesseract). Gerekirse Gemini ücretsiz katmanı adayı. |
 | 9 | Backend'i yayına alma | Cloudflare hesabı gerekiyor; şu an sadece senin bilgisayarında. |
 | 10 | Kullanıcı girişi | Uygulama başkalarına açılmadan önce şart. |
-| 11 | Gerçek telefon fotoğraflarıyla OCR ayarı (5. adım) | Örnek fotoğraf bekleniyor. |
+| 11 | OCR ayarı (5. adım) | Basılı notlara göre ayarlandı (varsayılan Basılı, satır birleştirme, diyalog satırları korunuyor, "\|" → "I"). Gerçek bir notta hata görürsen örnek gönder. |

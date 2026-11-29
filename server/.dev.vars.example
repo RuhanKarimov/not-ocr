@@ -2,3 +2,8 @@
 # Bos birakilan ozellik kapali olur.
 ANTHROPIC_API_KEY=
 GOOGLE_VISION_API_KEY=
+# Seslendirme: Deepgram (onerilen, kayitta ucretsiz kredi): https://console.deepgram.com
+# Deepgram tanimliysa o kullanilir, yoksa Gemini TTS
+DEEPGRAM_API_KEY=
+# Gemini TTS: https://aistudio.google.com/apikey
+GEMINI_API_KEY=

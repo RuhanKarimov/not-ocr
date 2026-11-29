@@ -1,9 +1,11 @@
 // Sayfa okuma: kitap gibi önceki/sonraki, kelimeye dokununca anlam, asıl fotoğraf, metni düzenleme.
 // Web: ← → sayfa çevirir, Esc anlam kartını kapatır. Yazı boyutu A−/A+ ile ayarlanır ve hatırlanır.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Platform, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Image, Platform, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ListenPanel } from '../components/ListenPanel';
 import { TappableText, WordPanel } from '../components/TappableText';
+import { useListen } from '../speech/useListen';
 import { useToast } from '../components/Toast';
 import { Btn, Card, EmptyState, Header, IconBtn, Row, Screen, useStyles } from '../components/ui';
 import { useWordLookup } from '../dictionary/useWordLookup';
@@ -29,6 +31,8 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const [img, setImg] = useState<string | undefined>();
   const [size, setSize] = useState(() => loadReading().size);
   const { lookup, lookupWord, closeLookup } = useWordLookup();
+  const listen = useListen(pageId);
+  const [listenOpen, setListenOpen] = useState(false);
   const narrow = useNarrow();
   const insets = useSafeAreaInsets();
 
@@ -91,6 +95,23 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Android geri tuşu: önce açık olanı kapat (anlam kartı → düzenleme → fotoğraf → dinleme), sonra ekrandan çık
+  useEffect(() => {
+    if (Platform.OS === 'web' || !(lookup || editing || showImage || listenOpen)) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (lookup) closeLookup();
+      else if (editing) setEditing(false);
+      else if (showImage) setShowImage(false);
+      else {
+        listen.stop();
+        setListenOpen(false);
+      }
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!lookup, editing, showImage, listenOpen]);
+
   // anlam kartı alttan kayarak gelir
   const sheetV = useRef(new Animated.Value(0)).current;
   const sheetOpen = !!lookup;
@@ -147,6 +168,16 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
             />
           </Animated.View>
         )}
+        {listenOpen && (
+          <ListenPanel
+            listen={listen}
+            book={loc.book}
+            onClose={() => {
+              listen.stop();
+              setListenOpen(false);
+            }}
+          />
+        )}
         <View style={[ps.pager, shadow(c, 3)]}>
           <Btn small icon="chevron-back" label="Önceki" disabled={!prev} onPress={() => go(prev)} />
           <View style={{ alignItems: 'center', gap: 4, flex: 1 }}>
@@ -187,6 +218,19 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
                 closeLookup();
                 setDraft(page.text);
                 setEditing(true);
+              }}
+            />
+          )}
+          {!editing && !!page.text && (
+            <Btn
+              small
+              variant={listenOpen ? 'primary' : 'secondary'}
+              icon="headset-outline"
+              label="Dinle"
+              onPress={() => {
+                if (listenOpen) return;
+                setListenOpen(true);
+                listen.play(0);
               }}
             />
           )}
@@ -249,7 +293,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
         {page.confidence != null ? ` · OCR güveni %${Math.round(page.confidence)}` : ''}
       </Text>
       {/* alttaki sabit çubuk ve kart içeriği örtmesin */}
-      <View style={{ height: lookup ? 280 : 88 }} />
+      <View style={{ height: 88 + (lookup ? 200 : 0) + (listenOpen ? 220 : 0) }} />
     </Screen>
   );
 }

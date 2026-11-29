@@ -25,13 +25,14 @@ export interface OcrSettings {
 }
 
 export const DEFAULT_SETTINGS: OcrSettings = {
-  docType: 'auto',
+  // notlar çoğunlukla basılı (PDF benzeri): cihazdaki motor, paragraf satırları birleşik
+  docType: 'printed',
   autoThreshold: 70,
   engineOverride: 'route',
   lang: 'eng',
   enhance: true,
   binarize: false,
-  mergeLines: false,
+  mergeLines: true,
   apiUrl: '',
 };
 

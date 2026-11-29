@@ -1,6 +1,6 @@
 # Not OCR
 
-Ders notu fotoğraflarını/PDF'lerini metne çeviren uygulama (basılı, el yazısı, karışık). Sonraki aşama: metindeki kelimeye dokununca İngilizce anlamı. Önce web, sonra aynı kodla Android/iOS. Öncelik işlevsellik; arayüz cilası en sona.
+Ders notu fotoğraflarını/PDF'lerini (basılı metin) metne çeviren, kelimeye dokununca İngilizce anlamı gösteren ve diyalogları karakter sesleriyle okuyan uygulama. Web + Android (iOS hedef değil). Öncelik işlevsellik; arayüz cilası en sona.
 
 ## Teknoloji
 Expo SDK 58 (React Native + react-native-web), TypeScript. Expo Router YOK: giriş `index.ts` → `App.tsx` → `src/screens/OcrScreen.tsx`.
@@ -14,6 +14,8 @@ Expo API'leri sürümden sürüme değişiyor; ezberden yazma, https://docs.expo
 - `local` motor = web'de Tesseract.js (CDN, `tesseract.web.ts`), mobilde ML Kit olacak (`tesseract.ts`). `cloud` = Google Vision, backend üzerinden (`googleVision.ts`).
 - `server/` — Cloudflare Worker (ayrı npm projesi, kendi tsconfig'i): `/api/health`, `/api/vision`, `/api/define`. API anahtarları SADECE burada (`server/.dev.vars`, yayında `wrangler secret`). İstemciye anahtar ya da Anthropic SDK'sı koyma.
 - `src/api/client.ts` backend istemcisi + yetenekler; `src/dictionary/define.ts` kelime anlamı (backend → Claude Haiku) + önbellek; `src/components/TappableText.tsx` dokunulabilir metin + anlam kartı.
+- Seslendirme (`src/speech/`): `/api/script` (Claude Haiku) sayfayı konuşmacılara böler ve cinsiyeti bağlamdan çıkarır → `page.script` (metin hash'iyle). Karakter → ses dersin `cast`'inde (`mergeCast`, var olanın sesi değişmez; kullanıcı `ListenPanel`'den seçer). `/api/tts` Deepgram Aura-2 (anahtar yoksa Gemini `gemini-3.8-flash-lite-tts`), 8 ses yuvası (Deepgram karşılığı `server/src/speech.ts` DEEPGRAM_VOICE) (`voices.ts` = `server/src/speech.ts` VOICES). `player.web.ts` bellek, `player.ts` expo-audio + önbellek dosyası.
+- OCR basılı notlara göre ayarlı (varsayılan Basılı + satır birleştirme). `cleanText` diyalog satırlarını (tire, "Tom:", ":" ile biten satır) ve başlıkları birleştirmez.
 - `src/ocr/image*.ts` ön işleme, `src/ocr/pdf*.ts` PDF (pdf.js CDN), `src/utils/text.ts` cleanText + tokenize, `src/utils/storage.ts` ayarlar.
 
 ## Arayüz

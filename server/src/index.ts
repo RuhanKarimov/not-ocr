@@ -3,15 +3,20 @@
 //   POST /api/vision  {image: base64 JPEG, lang} -> {text, confidence}
 //   POST /api/define  {word, sentence, known?}   -> {lemma, part_of_speech, definition, example, same_as}
 //                     known: sözlükte kayıtlı anlamlar; same_as hangisiyle aynı (1..n) ya da 0 (yeni)
-// Genel amaçlı proxy DEĞİL: sadece bu iki sabit işlemi yapar, girdileri sınırlar.
+//   POST /api/script  {text, known?}              -> {segments: [{speaker, gender, text}]}  (Claude Haiku)
+//   POST /api/tts     {text, voice}               -> {audio: base64 WAV, mime}             (Deepgram ya da Gemini)
+// Genel amaçlı proxy DEĞİL: sadece bu sabit işlemleri yapar, girdileri sınırlar.
 import { defineWord } from './define';
 import { HttpError } from './http';
+import { VOICES, splitScript, synthesize } from './speech';
 import { recognizeGoogle, type LangCode } from './vision';
 
 export interface Env {
   ALLOWED_ORIGINS: string;
   GOOGLE_VISION_API_KEY?: string;
   ANTHROPIC_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  DEEPGRAM_API_KEY?: string;
   RATE_LIMITER?: RateLimit;
 }
 
@@ -57,7 +62,12 @@ const str = (v: unknown, name: string, max: number): string => {
 
 async function handle(req: Request, env: Env, path: string): Promise<unknown> {
   if (path === '/api/health' && req.method === 'GET') {
-    return { vision: !!env.GOOGLE_VISION_API_KEY, define: !!env.ANTHROPIC_API_KEY };
+    return {
+      vision: !!env.GOOGLE_VISION_API_KEY,
+      define: !!env.ANTHROPIC_API_KEY,
+      // seslendirme: bölme Claude, ses Gemini
+      tts: !!env.ANTHROPIC_API_KEY && !!(env.DEEPGRAM_API_KEY || env.GEMINI_API_KEY),
+    };
   }
   if (req.method !== 'POST') throw new HttpError(404, 'Bulunamadı.');
 
@@ -87,6 +97,30 @@ async function handle(req: Request, env: Env, path: string): Promise<unknown> {
     return defineWord(word, sentence, known, env.ANTHROPIC_API_KEY);
   }
 
+  if (path === '/api/script') {
+    if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Seslendirme sunucuda yapılandırılmamış.');
+    const body = await readJson(req, 16384);
+    const text = str(body.text, 'text', 8000);
+    const known = Array.isArray(body.known)
+      ? body.known
+          .filter((k: any) => k && typeof k.name === 'string' && k.name.trim())
+          .slice(0, 30)
+          .map((k: any) => ({
+            name: String(k.name).trim().slice(0, 40),
+            gender: ['male', 'female'].includes(k.gender) ? k.gender : 'unknown',
+          }))
+      : [];
+    return { segments: await splitScript(text, known, env.ANTHROPIC_API_KEY) };
+  }
+
+  if (path === '/api/tts') {
+    const body = await readJson(req, 4096);
+    const text = str(body.text, 'text', 1500);
+    const voice = str(body.voice, 'voice', 20);
+    if (!(VOICES as readonly string[]).includes(voice)) throw new HttpError(400, 'Bilinmeyen ses.');
+    return synthesize(text, voice, { deepgram: env.DEEPGRAM_API_KEY, gemini: env.GEMINI_API_KEY });
+  }
+
   if (path === '/api/vision') {
     if (!env.GOOGLE_VISION_API_KEY) throw new HttpError(503, 'Google Vision sunucuda yapılandırılmamış.');
     const body = await readJson(req, MAX_IMAGE_B64 + 1024);
@@ -106,7 +140,7 @@ export default {
       const data = await handle(req, env, new URL(req.url).pathname);
       return json(data, 200, cors);
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, e.status, cors);
+      if (e instanceof HttpError) return json({ error: e.message, retry_after: e.retryAfter }, e.status, cors);
       console.error('Beklenmeyen hata', e);
       return json({ error: 'Sunucu hatası.' }, 500, cors);
     }
