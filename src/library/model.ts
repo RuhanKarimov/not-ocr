@@ -178,7 +178,9 @@ export const moveSection = (lib: Library, bookId: string, sectionId: string, dir
 export function deleteSection(lib: Library, bookId: string, sectionId: string): [Library, string[]] {
   const book = lib.books.find((b) => b.id === bookId);
   const section = book?.sections.find((s) => s.id === sectionId);
-  if (!book || !section || book.sections.length <= 1) return [lib, []];
+  // İngilizce metin derslerinde en az bir bölüm kalır (sayfa kaydedilecek yer); fotoğraf notlarında
+  // bölümler ders günleridir ve hepsi silinebilir (yeni gün çekimde kendiliğinden açılır)
+  if (!book || !section || (book.kind !== 'notes' && book.sections.length <= 1)) return [lib, []];
   const pages = { ...lib.pages };
   const images: string[] = [];
   for (const id of section.pageIds) {

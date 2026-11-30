@@ -12,6 +12,7 @@ import {
   addSection,
   bookPageCount,
   deletePage,
+  deletePages,
   deleteSection,
   movePage,
   movePageTo,
@@ -212,6 +213,17 @@ export default function BookScreen({ bookId, nav }: { bookId: string; nav: Navig
                           onPress: async () => {
                             if (await confirmAsync(`"${sec.title}" bölümü ve içindeki ${sec.pageIds.length} sayfa kalıcı olarak silinsin mi?`))
                               update((l) => deleteSection(l, book.id, sec.id));
+                          },
+                        },
+                        {
+                          // tek bölüm silinemez (sayfaların kaydedileceği yer kalmalı); içini boşaltmak mümkün
+                          icon: 'trash-outline',
+                          label: 'Bölümdeki tüm sayfaları sil',
+                          danger: true,
+                          hidden: book.sections.length > 1 || !sec.pageIds.length,
+                          onPress: async () => {
+                            if (await confirmAsync(`"${sec.title}" bölümündeki ${sec.pageIds.length} sayfa kalıcı olarak silinsin mi? Bölüm boş olarak kalır.`))
+                              update((l) => deletePages(l, sec.pageIds));
                           },
                         },
                       ]}
