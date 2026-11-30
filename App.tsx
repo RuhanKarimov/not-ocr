@@ -11,14 +11,17 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, View } from 'react-native';
+import Animated, { FadeIn, FadeInLeft, FadeInRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DialogProvider } from './src/components/Dialog';
+import { KeyboardRoot } from './src/components/keyboard';
 import { NavBar, TABBAR_HEIGHT } from './src/components/NavBar';
 import { ToastProvider, useToast } from './src/components/Toast';
 import { LibraryProvider, useLibrary } from './src/library/LibraryContext';
-import { locatePage } from './src/library/model';
+import { isNotesBook, locatePage } from './src/library/model';
 import type { Route } from './src/navigation';
 import BookScreen from './src/screens/BookScreen';
+import NotesBookScreen from './src/screens/NotesBookScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
 import OcrScreen from './src/screens/OcrScreen';
 import PageScreen from './src/screens/PageScreen';
@@ -31,11 +34,13 @@ const IS_WEB = Platform.OS === 'web';
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <AppearanceProvider>
-        <Root />
-      </AppearanceProvider>
-    </SafeAreaProvider>
+    <KeyboardRoot>
+      <SafeAreaProvider>
+        <AppearanceProvider>
+          <Root />
+        </AppearanceProvider>
+      </SafeAreaProvider>
+    </KeyboardRoot>
   );
 }
 
@@ -166,10 +171,44 @@ function Shell() {
     return true;
   };
 
+  // Geçiş yönü: derinleşirken (ders → sayfa) içerik sağdan, geri dönerken soldan hafifçe kayarak gelir;
+  // aynı düzeydeki sekmeler arasında sadece belirir. "Hareketi azalt" açıksa Reanimated animasyonu atlar.
+  const depth = (r: Route) => (r.name === 'page' ? 2 : r.name === 'book' ? 1 : 0);
+  const prevRoute = useRef(route);
+  const dir = useRef<'fwd' | 'back' | 'fade'>('fade');
+  if (prevRoute.current !== route) {
+    const a = depth(prevRoute.current);
+    const b = depth(route);
+    dir.current = b > a ? 'fwd' : b < a ? 'back' : 'fade';
+    prevRoute.current = route;
+  }
+  const entering =
+    dir.current === 'fwd' ? FadeInRight.duration(240) : dir.current === 'back' ? FadeInLeft.duration(240) : FadeIn.duration(200);
+  // sayfa çevirme okuma ekranının içinde canlandırılır (ekran yeniden kurulmaz)
+  const screenKey = route.name === 'page' ? 'page' : JSON.stringify(route);
+
+  // "Not ekle" hep açık kalır (kuyruk sürsün); görünür olunca belirerek gelir
+  const importOn = route.name === 'import';
+  const importV = useSharedValue(importOn ? 1 : 0);
+  useEffect(() => {
+    importV.value = importOn ? 0 : 1;
+    if (importOn) importV.value = withTiming(1, { duration: 200 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importOn]);
+  const importStyle = useAnimatedStyle(() => ({
+    opacity: importV.value,
+    transform: [{ translateY: (1 - importV.value) * 8 }],
+  }));
+
   let screen: React.ReactNode = null;
   switch (route.name) {
     case 'book':
-      screen = <BookScreen key={route.bookId} bookId={route.bookId} nav={nav} />;
+      // fotoğraf notları derslerinin kendi ekranı var
+      screen = isNotesBook(lib.books.find((b) => b.id === route.bookId)) ? (
+        <NotesBookScreen key={route.bookId} bookId={route.bookId} nav={nav} />
+      ) : (
+        <BookScreen key={route.bookId} bookId={route.bookId} nav={nav} />
+      );
       break;
     case 'page':
       screen = <PageScreen pageId={route.pageId} nav={nav} />;
@@ -195,10 +234,14 @@ function Shell() {
         {!IS_WEB && <BackButton onBack={back} />}
         {showNav && !narrow && <NavBar route={route} nav={nav} badge={learning} />}
         <View style={{ flex: 1, paddingBottom: bottomPad }}>
-          {screen}
-          <View style={{ flex: 1, display: route.name === 'import' ? 'flex' : 'none' }}>
-            <OcrScreen target={importTarget} nav={nav} active={route.name === 'import'} />
-          </View>
+          {!!screen && (
+            <Animated.View key={screenKey} entering={entering} style={{ flex: 1 }}>
+              {screen}
+            </Animated.View>
+          )}
+          <Animated.View style={[{ flex: 1, display: importOn ? 'flex' : 'none' }, importStyle]}>
+            <OcrScreen target={importTarget} nav={nav} active={importOn} />
+          </Animated.View>
         </View>
         {showNav && narrow && <NavBar route={route} nav={nav} badge={learning} />}
       </View>

@@ -4,19 +4,15 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Platform, Pressable, Text, View } from 'react-native';
 import { ff, font, makeStyles, motion, radius, shadow, space, useReducedMotion, useTheme } from '../theme';
-import { setConfirmHandler } from '../utils/confirm';
+import { setConfirmHandler, type ConfirmRequest } from '../utils/confirm';
 import { Btn } from './ui';
 
-interface Req {
-  message: string;
-  okLabel: string;
-  resolve: (ok: boolean) => void;
-}
+type Req = ConfirmRequest & { resolve: (ok: boolean) => void };
 
 export function DialogProvider({ children }: { children: React.ReactNode }) {
   const [req, setReq] = useState<Req | null>(null);
   useEffect(() => {
-    setConfirmHandler((message, okLabel) => new Promise((resolve) => setReq({ message, okLabel, resolve })));
+    setConfirmHandler((r) => new Promise((resolve) => setReq({ ...r, resolve })));
     return () => setConfirmHandler(null);
   }, []);
   const close = (ok: boolean) => {
@@ -58,17 +54,22 @@ function ConfirmView({ req, onClose }: { req: Req; onClose: (ok: boolean) => voi
             { transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] },
           ]}
         >
-          <View style={s.iconWrap}>
-            <Ionicons name="trash-outline" size={24} color={c.danger} />
+          <View style={[s.iconWrap, req.tone === 'primary' && { backgroundColor: c.primarySoft }]}>
+            <Ionicons name={req.icon as any} size={24} color={req.tone === 'primary' ? c.primary : c.danger} />
           </View>
-          <Text style={s.title}>Emin misin?</Text>
+          <Text style={s.title}>{req.title}</Text>
           <Text style={s.message}>{req.message}</Text>
           <View style={s.actions}>
             <View style={{ flex: 1 }}>
               <Btn label="Vazgeç" onPress={() => onClose(false)} />
             </View>
             <View style={{ flex: 1 }}>
-              <Btn variant="danger" icon="trash-outline" label={req.okLabel} onPress={() => onClose(true)} />
+              <Btn
+                variant={req.tone === 'primary' ? 'primary' : 'danger'}
+                icon={req.icon as any}
+                label={req.ok}
+                onPress={() => onClose(true)}
+              />
             </View>
           </View>
         </Animated.View>

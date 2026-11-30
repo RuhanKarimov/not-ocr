@@ -30,13 +30,25 @@ export interface Page {
   createdAt: number;
   /** Seslendirme bölümlemesi; hash metnin özeti (metin değişince yeniden bölünür) */
   script?: { hash: string; segments: ScriptSegment[] };
+  /** Yapay zekânın fotoğraflardan çıkardığı ders notu (hangi model, kaç fotoğraftan) */
+  aiNote?: { model: string; photos: number };
 }
 
 export interface Section {
   id: string;
   title: string;
   pageIds: string[];
+  /** Fotoğraf notlarında ders günü (YYYY-AA-GG): o gün çekilenler bu bölüme gider */
+  day?: string;
+  /** Bu bölüm, başka bir bölümün fotoğraflarından çıkarılmış ders notudur */
+  notesOf?: string;
 }
+
+/**
+ * language: İngilizce metin dersleri (OCR, kelime anlamı, seslendirme).
+ * notes: fotoğraf notları (Türkçe dersler: hocanın tahtası/notları; ders günlerine göre bölümler).
+ */
+export type BookKind = 'language' | 'notes';
 
 export interface Book {
   id: string;
@@ -46,7 +58,11 @@ export interface Book {
   /** Karakterler ve sesleri (tüm sayfalarda aynı karakter aynı sesle okunur) */
   cast?: CastMember[];
   narratorVoice?: string;
+  /** Yoksa 'language' */
+  kind?: BookKind;
 }
+
+export const isNotesBook = (b?: Book) => b?.kind === 'notes';
 
 export interface Library {
   version: 1;
@@ -80,6 +96,7 @@ function swap<T>(arr: T[], i: number, j: number): T[] {
 export function pageTitle(p: Page): string {
   const line = p.text.split('\n').find((l) => l.trim()) ?? '';
   const t = line.trim();
+  if (!t && p.imageId) return p.sourceName || 'Fotoğraf';
   return t ? (t.length > 70 ? t.slice(0, 70) + '…' : t) : '(boş sayfa)';
 }
 
@@ -99,13 +116,15 @@ export function locatePage(lib: Library, pageId: string) {
 }
 
 // --- dersler ---
-export function addBook(lib: Library, title: string): [Library, string] {
+export function addBook(lib: Library, title: string, kind: BookKind = 'language'): [Library, string] {
   const id = newId('b');
   const book: Book = {
     id,
     title: title.trim() || 'Yeni ders',
-    sections: [{ id: newId('s'), title: 'Genel', pageIds: [] }],
+    // fotoğraf notlarında bölümler ders günlerine göre kendiliğinden açılır
+    sections: kind === 'notes' ? [] : [{ id: newId('s'), title: 'Genel', pageIds: [] }],
     createdAt: Date.now(),
+    ...(kind === 'notes' ? { kind } : {}),
   };
   return [{ ...lib, books: [...lib.books, book] }, id];
 }
@@ -265,3 +284,107 @@ export function deletePage(lib: Library, pageId: string): [Library, string[]] {
   delete pages[pageId];
   return [{ ...next, pages }, page.imageId ? [page.imageId] : []];
 }
+
+// --- fotoğraf notları ---
+/** Yerel tarih anahtarı: 2026-11-30 */
+export const dayKey = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** "30 Kasım Pazartesi" (bu yıl değilse yıl da) */
+export function dayTitle(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', weekday: 'long' };
+  if (y !== new Date().getFullYear()) opts.year = 'numeric';
+  return date.toLocaleDateString('tr-TR', opts);
+}
+
+/** O günün bölümünü bulur, yoksa sona ekler: [lib, bölümId] */
+export function ensureDaySection(lib: Library, bookId: string, day = dayKey()): [Library, string] {
+  const book = lib.books.find((b) => b.id === bookId);
+  const hit = book?.sections.find((s) => s.day === day && !s.notesOf);
+  if (hit) return [lib, hit.id];
+  const id = newId('s');
+  return [
+    mapBook(lib, bookId, (b) => ({ ...b, sections: [...b.sections, { id, title: dayTitle(day), pageIds: [], day }] })),
+    id,
+  ];
+}
+
+/** Fotoğraflı (metinsiz) sayfa mı */
+export const isPhotoPage = (p?: Page) => !!p?.imageId && !p.aiNote && !p.text.trim();
+
+/**
+ * Bir bölümün fotoğraflarından çıkarılan ders notunu, o bölümün hemen arkasına yeni bölüm olarak koyar.
+ * Aynı bölüm için önceki not varsa yerine geçer.
+ */
+export function putLectureNotes(
+  lib: Library,
+  bookId: string,
+  sourceSectionId: string,
+  title: string,
+  notes: { heading: string; body: string }[],
+  meta: { model: string; photos: number }
+): [Library, string, string[]] {
+  const book = lib.books.find((b) => b.id === bookId);
+  if (!book) return [lib, '', []];
+  const old = book.sections.find((s) => s.notesOf === sourceSectionId);
+  const pages = { ...lib.pages };
+  const removedImages: string[] = [];
+  for (const pid of old?.pageIds ?? []) delete pages[pid];
+  const created: Page[] = notes.map((n) => ({
+    id: newId('p'),
+    text: `${n.heading.trim()}\n\n${n.body.trim()}`,
+    rawText: '',
+    sourceName: 'Ders notu',
+    createdAt: Date.now(),
+    aiNote: meta,
+  }));
+  for (const p of created) pages[p.id] = p;
+  const section: Section = { id: old?.id ?? newId('s'), title, pageIds: created.map((p) => p.id), notesOf: sourceSectionId };
+  const rest = book.sections.filter((s) => s.id !== section.id);
+  const at = rest.findIndex((s) => s.id === sourceSectionId);
+  rest.splice(at + 1, 0, section);
+  const next = mapBook({ ...lib, pages }, bookId, (b) => ({ ...b, sections: rest }));
+  return [next, section.id, removedImages];
+}
+
+/** Ders türünü değiştir. Fotoğraf notuna geçerken boş "Genel" gibi bölümler kaldırılır (günler kendiliğinden açılır). */
+export const setBookKind = (lib: Library, bookId: string, kind: BookKind) =>
+  mapBook(lib, bookId, (b) => ({
+    ...b,
+    kind,
+    sections:
+      kind === 'notes'
+        ? b.sections.filter((s) => s.pageIds.length)
+        : b.sections.length
+          ? b.sections
+          : [{ id: newId('s'), title: 'Genel', pageIds: [] }],
+  }));
+
+// --- çoklu seçim ---
+/** Birden çok sayfayı siler; silinecek görsel kimliklerini de döndürür */
+export function deletePages(lib: Library, ids: string[]): [Library, string[]] {
+  let next = lib;
+  const images: string[] = [];
+  for (const id of ids) {
+    const [n, imgs] = deletePage(next, id);
+    next = n;
+    images.push(...imgs);
+  }
+  return [next, images];
+}
+
+/** Sayfaları (seçim sırasıyla değil, bulundukları sırayla) hedef bölümün sonuna taşır */
+export function movePagesTo(lib: Library, ids: string[], bookId: string, sectionId: string): Library {
+  const order = lib.books.flatMap(bookPageOrder);
+  const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return sorted.reduce((l, id) => movePageTo(l, id, bookId, sectionId), lib);
+}
+
+/** İçi boş sayfalar: ne metin ne fotoğraf var (ör. fotoğrafı kaydedilemeden oluşmuş) */
+export const emptyPages = (lib: Library, book: Book) =>
+  bookPageOrder(book).filter((id) => {
+    const p = lib.pages[id];
+    return !!p && !p.imageId && !p.text.trim();
+  });

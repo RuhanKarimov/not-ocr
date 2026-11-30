@@ -4,9 +4,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useToast } from '../components/Toast';
-import { Badge, Btn, Card, EmptyState, Field, IconBtn, PressableScale, Row, Screen, SectionTitle, useStyles } from '../components/ui';
+import { CaptureCard } from '../components/CaptureCard';
+import { MenuItems } from '../components/Menu';
+import { Badge, Btn, Card, EmptyState, Field, IconBtn, PressableScale, Row, Screen, SectionTitle, Segmented, useStyles } from '../components/ui';
 import { useLibrary } from '../library/LibraryContext';
-import { addBook, bookPageCount, bookPageOrder, deleteBook, locatePage, moveBook, pageTitle, renameBook, type Book } from '../library/model';
+import { addBook, bookPageCount, bookPageOrder, deleteBook, isNotesBook, locatePage, moveBook, pageTitle, renameBook, setBookKind, type Book, type BookKind } from '../library/model';
+import { setCaptureTarget, useCaptureTarget } from '../notes/captureTarget';
+import { confirmKindChange } from '../notes/kind';
 import type { Navigate } from '../navigation';
 import { coverColors, ff, font, icon, makeStyles, radius, shadow, space, useTheme } from '../theme';
 import { confirmAsync } from '../utils/confirm';
@@ -33,6 +37,8 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
   const { vocab } = useVocab();
   const [newTitle, setNewTitle] = useState('');
   const [adding, setAdding] = useState(false);
+  const [newKind, setNewKind] = useState<BookKind>('language');
+  const captureTarget = useCaptureTarget();
   const [editing, setEditing] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [menu, setMenu] = useState<string | null>(null);
@@ -61,7 +67,14 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
 
   const create = () => {
     if (!newTitle.trim()) return;
-    update((l) => addBook(l, newTitle)[0]);
+    let id = '';
+    update((l) => {
+      const [next, newId] = addBook(l, newTitle, newKind);
+      id = newId;
+      return next;
+    });
+    // ilk fotoğraf notu dersi kendiliğinden hedef olur
+    if (newKind === 'notes' && !lib.books.some((b) => b.id === captureTarget && isNotesBook(b))) setCaptureTarget(id);
     toast(`"${newTitle.trim()}" dersi eklendi`);
     setNewTitle('');
     setAdding(false);
@@ -90,6 +103,7 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
   const renderBookRow = (b: Book, i: number, count: number, words: number, from: string, to: string) => (
     <View key={b.id} style={ls.cell}>
       <Card style={ls.rowCard}>
+        <View style={ls.rowWrap}>
         <Pressable
           onPress={() => nav({ name: 'book', bookId: b.id })}
           accessibilityRole="button"
@@ -97,18 +111,26 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
           style={({ pressed }) => [ls.rowMain, pressed && { backgroundColor: c.cardAlt }]}
         >
           <LinearGradient colors={[from, to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={ls.thumb}>
-            <Text style={ls.thumbText}>{initials(b.title) || '?'}</Text>
+            {isNotesBook(b) ? (
+              <Ionicons name="camera-outline" size={24} color={c.onHero} />
+            ) : (
+              <Text style={ls.thumbText}>{initials(b.title) || '?'}</Text>
+            )}
           </LinearGradient>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={s.h3} numberOfLines={1}>
               {b.title}
             </Text>
             <Text style={s.caption} numberOfLines={1}>
-              {b.sections.length} bölüm · {count} sayfa{words > 0 ? ` · ${words} kelime` : ''}
+              {isNotesBook(b)
+                ? `Fotoğraf notları · ${b.sections.filter((x) => !x.notesOf).length} ders günü · ${count} sayfa`
+                : `${b.sections.length} bölüm · ${count} sayfa${words > 0 ? ` · ${words} kelime` : ''}`}
             </Text>
           </View>
-          <IconBtn icon="ellipsis-vertical" label="Ders işlemleri" active={menu === b.id} onPress={() => setMenu(menu === b.id ? null : b.id)} />
         </Pressable>
+          {/* menü düğmesi satır düğmesinin dışında (iç içe düğme olmasın) */}
+          <IconBtn icon="ellipsis-vertical" label="Ders işlemleri" active={menu === b.id} onPress={() => setMenu(menu === b.id ? null : b.id)} />
+        </View>
         {editing === b.id && (
           <Row wrap={false} style={{ paddingHorizontal: space.md, paddingBottom: space.md }}>
             <Field style={{ flex: 1 }} value={editTitle} onChangeText={setEditTitle} autoFocus onSubmitEditing={() => saveRename(b.id)} accessibilityLabel="Ders adı" />
@@ -121,30 +143,45 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
   );
 
   const bookMenu = (b: Book, i: number, count: number) => (
-    <Row style={ls.menuRow}>
-      <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
-      <IconBtn icon="chevron-down" label="Aşağı taşı" disabled={i === lib.books.length - 1} onPress={() => update((l) => moveBook(l, b.id, 1))} />
-      <IconBtn
-        icon="create-outline"
-        label="Adını değiştir"
-        onPress={() => {
-          setEditing(b.id);
-          setEditTitle(b.title);
-          setMenu(null);
-        }}
+    <View style={ls.menuWrap}>
+      <MenuItems
+        onDone={() => setMenu(null)}
+        items={[
+          {
+            icon: 'create-outline',
+            label: 'Adını değiştir',
+            onPress: () => {
+              setEditing(b.id);
+              setEditTitle(b.title);
+            },
+          },
+          { icon: 'arrow-up', label: 'Yukarı taşı', hidden: i === 0, onPress: () => update((l) => moveBook(l, b.id, -1)) },
+          { icon: 'arrow-down', label: 'Aşağı taşı', hidden: i === lib.books.length - 1, onPress: () => update((l) => moveBook(l, b.id, 1)) },
+          {
+            icon: isNotesBook(b) ? 'document-text-outline' : 'camera-outline',
+            label: isNotesBook(b) ? 'İngilizce metin dersine dönüştür' : 'Fotoğraf notları dersine dönüştür',
+            onPress: async () => {
+              const toNotes = !isNotesBook(b);
+              if (!(await confirmKindChange(b.title, toNotes ? 'notes' : 'language'))) return;
+              update((l) => setBookKind(l, b.id, toNotes ? 'notes' : 'language'));
+              if (toNotes && !lib.books.some((x) => x.id === captureTarget && isNotesBook(x))) setCaptureTarget(b.id);
+              toast(toNotes ? `"${b.title}" artık fotoğraf notları dersi` : `"${b.title}" artık İngilizce metin dersi`);
+            },
+          },
+          {
+            icon: 'trash-outline',
+            label: 'Dersi sil',
+            danger: true,
+            onPress: async () => {
+              if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`)) {
+                update((l) => deleteBook(l, b.id));
+                toast('Ders silindi', 'info');
+              }
+            },
+          },
+        ]}
       />
-      <IconBtn
-        icon="trash-outline"
-        tone="danger"
-        label="Dersi sil"
-        onPress={async () => {
-          if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`)) {
-            update((l) => deleteBook(l, b.id));
-            toast('Ders silindi', 'info');
-          }
-        }}
-      />
-    </Row>
+    </View>
   );
 
   const renderBook = (b: Book, i: number) => {
@@ -198,41 +235,9 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
           <View style={ls.bookFoot}>
             <Btn small variant="ghost" iconRight="arrow-forward" label="Aç" onPress={() => nav({ name: 'book', bookId: b.id })} />
             <View style={{ flex: 1 }} />
-            {menu === b.id ? (
-              <>
-                <IconBtn icon="chevron-up" label="Yukarı taşı" disabled={i === 0} onPress={() => update((l) => moveBook(l, b.id, -1))} />
-                <IconBtn
-                  icon="chevron-down"
-                  label="Aşağı taşı"
-                  disabled={i === lib.books.length - 1}
-                  onPress={() => update((l) => moveBook(l, b.id, 1))}
-                />
-                <IconBtn
-                  icon="create-outline"
-                  label="Adını değiştir"
-                  onPress={() => {
-                    setEditing(b.id);
-                    setEditTitle(b.title);
-                    setMenu(null);
-                  }}
-                />
-                <IconBtn
-                  icon="trash-outline"
-                  tone="danger"
-                  label="Dersi sil"
-                  onPress={async () => {
-                    if (await confirmAsync(`"${b.title}" dersi ve içindeki ${count} sayfa kalıcı olarak silinsin mi?`)) {
-                      update((l) => deleteBook(l, b.id));
-                      toast('Ders silindi', 'info');
-                    }
-                  }}
-                />
-                <IconBtn icon="close" label="Menüyü kapat" onPress={() => setMenu(null)} />
-              </>
-            ) : (
-              <IconBtn icon="ellipsis-horizontal" label="Ders işlemleri" onPress={() => setMenu(b.id)} />
-            )}
+            <IconBtn icon="ellipsis-vertical" label="Ders işlemleri" active={menu === b.id} onPress={() => setMenu(menu === b.id ? null : b.id)} />
           </View>
+          {menu === b.id && bookMenu(b, i, count)}
         </Card>
       </View>
     );
@@ -302,6 +307,15 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
 
       {!!saveError && <Text style={s.error}>{saveError}</Text>}
 
+      {/* Derste kayıt: hedef derse tek dokunuşla fotoğraf */}
+      <CaptureCard
+        nav={nav}
+        onNewCourse={() => {
+          setNewKind('notes');
+          setAdding(true);
+        }}
+      />
+
       {/* Kaldığın yerden devam et */}
       {lastLoc && lastPage && (
         <PressableScale
@@ -366,10 +380,23 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
             <View style={[ls.cell, twoCols && { flexBasis: '48.5%' }]}>
               <Card tone="primary" style={{ gap: space.md }}>
                 <Text style={s.label}>Yeni ders</Text>
+                <Segmented<BookKind>
+                  value={newKind}
+                  onChange={setNewKind}
+                  options={[
+                    { value: 'language', label: 'İngilizce metin' },
+                    { value: 'notes', label: 'Fotoğraf notları' },
+                  ]}
+                />
+                <Text style={s.caption}>
+                  {newKind === 'notes'
+                    ? 'Hocanın tahtası ve notları fotoğraf olarak saklanır; her ders günü ayrı bölüm olur. Sonra yapay zekâyla düzenli ders notu çıkarabilirsin.'
+                    : 'Fotoğraf ya da PDF metne çevrilir; kelimeye dokununca anlamı çıkar, diyaloglar seslendirilir.'}
+                </Text>
                 <Field
                   value={newTitle}
                   onChangeText={setNewTitle}
-                  placeholder="ör. Biyoloji 101"
+                  placeholder={newKind === 'notes' ? 'ör. Gaz Türbinleri' : 'ör. İngilizce B1'}
                   autoFocus
                   onSubmitEditing={create}
                   accessibilityLabel="Yeni ders adı"
@@ -380,17 +407,6 @@ export default function LibraryScreen({ nav }: { nav: Navigate }) {
                 </Row>
               </Card>
             </View>
-          )}
-          {!adding && lib.books.length > 0 && (
-            <Pressable
-              onPress={() => setAdding(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Yeni ders ekle"
-              style={({ hovered }: any) => [ls.cell, ls.addCell, twoCols ? { flexBasis: '48.5%' } : ls.addRow, hovered && { borderColor: c.primary, backgroundColor: c.primarySoft }]}
-            >
-              <Ionicons name="add-circle-outline" size={28} color={c.primary} />
-              <Text style={[s.label, { color: c.primary }]}>Yeni ders ekle</Text>
-            </Pressable>
           )}
         </View>
       )}
@@ -450,10 +466,11 @@ const useLocal = makeStyles((c) => ({
   cell: { flexBasis: '100%', flexGrow: 0 },
   bookCard: { padding: 0, gap: 0, overflow: 'hidden' },
   rowCard: { padding: 0, gap: 0, overflow: 'hidden' },
-  rowMain: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, paddingRight: space.xs },
+  rowWrap: { flexDirection: 'row', alignItems: 'center', paddingRight: space.xs },
+  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md },
   thumb: { width: 52, height: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   thumbText: { color: c.onHero, fontSize: font.h3, fontFamily: ff.xbold },
-  menuRow: { paddingHorizontal: space.sm, paddingBottom: space.sm, justifyContent: 'flex-end' },
+  menuWrap: { paddingHorizontal: space.sm, paddingBottom: space.sm },
   flatStats: { flexDirection: 'row', backgroundColor: c.card, borderRadius: radius.lg, borderWidth: 1, borderColor: c.border, paddingVertical: space.md },
   flatStat: { flex: 1, alignItems: 'center', gap: 2 },
   flatValue: { fontSize: font.h2, fontFamily: ff.xbold, color: c.text },

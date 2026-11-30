@@ -72,7 +72,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       const pages: Omit<Page, 'id' | 'createdAt'>[] = [];
       for (const inp of inputs) {
         let imageId: string | undefined;
-        const blob = inp.uri ? await toStoredImage(inp.uri).catch(() => undefined) : undefined;
+        // fotoğraf kopyalanamazsa sayfayı fotoğrafsız kaydetme: bir kez daha dene, olmazsa hata ver
+        // (çağıran taraf listedeki fotoğrafı silmez, kullanıcı tekrar deneyebilir)
+        let blob: Awaited<ReturnType<typeof toStoredImage>> | undefined;
+        if (inp.uri) {
+          blob = await toStoredImage(inp.uri).catch(() => toStoredImage(inp.uri!)).catch(() => undefined);
+          if (!blob) throw new Error(`"${inp.sourceName}" fotoğrafı kaydedilemedi; hiçbir şey kaydedilmedi, tekrar dene.`);
+        }
         if (blob) {
           imageId = newId('img');
           await putImage(imageId, blob);

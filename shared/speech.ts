@@ -2,16 +2,14 @@
 //   splitScript: Claude Haiku metni anlatıcı + karakter repliklerine böler, konuşanın cinsiyetini bağlamdan çıkarır.
 //   synthesize:  tek bir parçayı seçilen sesle okur, WAV döndürür. Deepgram anahtarı varsa Deepgram Aura-2,
 //                yoksa Gemini TTS. Ses kimlikleri (Puck, Kore…) sabit; Deepgram'da karşılık gelen sese eşlenir.
-import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
-import { HttpError } from './http';
+import { claudeJson } from './claude';
+import { HttpError } from './errors';
 
-const SCRIPT_MODEL = 'claude-haiku-5-5';
 const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 
-/** İzinli sesler (4 erkek + 4 kadın). İstemcideki src/speech/voices.ts ile aynı liste. */
+/** İzinli ses yuvaları (4 erkek + 4 kadın). src/speech/voices.ts ile aynı liste. */
 export const VOICES = ['Puck', 'Charon', 'Fenrir', 'Orus', 'Kore', 'Leda', 'Aoede', 'Sulafat'] as const;
 
 const DEEPGRAM_URL = 'https://api.deepgram.com/v1/speak';
@@ -36,6 +34,27 @@ const SegmentSchema = z.object({
 const ScriptSchema = z.object({ segments: z.array(SegmentSchema) });
 export type Segment = z.infer<typeof SegmentSchema>;
 
+const SCRIPT_JSON = {
+  type: 'object',
+  properties: {
+    segments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          speaker: { type: 'string' },
+          gender: { type: 'string', enum: ['male', 'female', 'unknown'] },
+          text: { type: 'string' },
+        },
+        required: ['speaker', 'gender', 'text'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['segments'],
+  additionalProperties: false,
+};
+
 const SYSTEM = `You prepare study notes (often English dialogues for language learners) for text-to-speech.
 Split the text into consecutive segments, in the original order, each read by ONE voice:
 - Spoken lines of a character -> speaker = that character's name (or label like "A", "B", "Waiter").
@@ -50,8 +69,6 @@ leading dialogue dashes/bullets, and gender/role annotations in parentheses. Do 
 If a character was already identified on earlier pages (listed under "Known characters"), reuse exactly
 that name and gender for the same person. Keep segments under ~800 characters (split long narration).`;
 
-let anthropic: Anthropic | null = null;
-
 export async function splitScript(
   text: string,
   known: { name: string; gender: string }[],
@@ -60,33 +77,16 @@ export async function splitScript(
   const knownText = known.length
     ? `Known characters: ${known.map((k) => `${k.name} (${k.gender})`).join(', ')}`
     : 'Known characters: none';
-  anthropic ??= new Anthropic({ apiKey });
-  try {
-    const res = await anthropic.messages.parse({
-      model: SCRIPT_MODEL,
-      max_tokens: 16000,
-      thinking: { type: 'disabled' },
-      output_config: { effort: 'low', format: zodOutputFormat(ScriptSchema) },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: `${knownText}\n\nText:\n${text}` }],
-    });
-    if (res.stop_reason === 'refusal') throw new HttpError(422, 'Model bu isteği yanıtlamadı.');
-    if (res.stop_reason === 'max_tokens') throw new HttpError(413, 'Sayfa seslendirme için çok uzun.');
-    const out = res.parsed_output;
-    if (!out) throw new HttpError(502, 'Yanıt okunamadı, tekrar dene.');
-    return out.segments
-      .map((s) => ({ ...s, speaker: s.speaker.trim().slice(0, 40) || 'Narrator', text: s.text.trim() }))
-      .filter((s) => s.text);
-  } catch (e) {
-    if (e instanceof HttpError) throw e;
-    if (e instanceof Anthropic.AuthenticationError) throw new HttpError(503, 'Sunucudaki Anthropic anahtarı geçersiz.');
-    if (e instanceof Anthropic.RateLimitError) throw new HttpError(429, 'Çok fazla istek, biraz sonra tekrar dene.');
-    if (e instanceof Anthropic.APIError) {
-      console.error('Anthropic API hatası', e.status, e.message);
-      throw new HttpError(502, `Anthropic API hatası (${e.status ?? '?'}).`);
-    }
-    throw e;
-  }
+  const out = await claudeJson(apiKey, {
+    system: SYSTEM,
+    user: `${knownText}\n\nText:\n${text}`,
+    schema: SCRIPT_JSON,
+    parse: ScriptSchema,
+    maxTokens: 16000,
+  });
+  return out.segments
+    .map((s) => ({ ...s, speaker: s.speaker.trim().slice(0, 40) || 'Narrator', text: s.text.trim() }))
+    .filter((s) => s.text);
 }
 
 /** Yanıtta {type:'audio', data} parçasını bul (yanıt şekli sürümden sürüme değişebiliyor) */
@@ -125,8 +125,8 @@ async function deepgram(text: string, voice: string, apiKey: string): Promise<{ 
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    console.error('Deepgram TTS hatası', res.status, detail.slice(0, 500));
-    if (res.status === 401 || res.status === 403) throw new HttpError(503, 'Sunucudaki Deepgram anahtarı geçersiz.');
+    console.warn('Deepgram TTS hatası', res.status, detail.slice(0, 500));
+    if (res.status === 401 || res.status === 403) throw new HttpError(503, 'Deepgram anahtarı geçersiz.');
     if (res.status === 402) throw new HttpError(402, 'Deepgram bakiyesi bitti.');
     if (res.status === 429) throw new HttpError(429, 'Deepgram sınırı, biraz sonra tekrar dene.', 3);
     throw new HttpError(502, `Deepgram TTS hatası (${res.status}).`);
@@ -163,8 +163,8 @@ async function gemini(text: string, voice: string, apiKey: string): Promise<{ au
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    console.error('Gemini TTS hatası', res.status, detail.slice(0, 500));
-    if (res.status === 401 || res.status === 403) throw new HttpError(503, 'Sunucudaki Gemini anahtarı geçersiz.');
+    console.warn('Gemini TTS hatası', res.status, detail.slice(0, 500));
+    if (res.status === 401 || res.status === 403) throw new HttpError(503, 'Gemini anahtarı geçersiz.');
     if (res.status === 429) {
       // "retry in 5s" ya da "retry in 15h39m24s"
       const m = /retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)s/i.exec(detail);

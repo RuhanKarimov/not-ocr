@@ -1,5 +1,5 @@
 // Google Cloud Vision - DOCUMENT_TEXT_DETECTION (yoğun metin ve el yazısı için en iyi mod).
-import { HttpError } from './http';
+import { HttpError } from './errors';
 
 export type LangCode = 'eng' | 'tur' | 'eng+tur';
 
@@ -38,7 +38,7 @@ export async function recognizeGoogle(
     // boş / JSON olmayan cevap
   }
   if (!res.ok) {
-    console.error('Google Vision hatası', res.status, json?.error?.message);
+    console.warn('Google Vision hatası', res.status, json?.error?.message);
     throw new HttpError(502, `Google Vision hatası (${res.status}).`);
   }
 

@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { apiBase, getCapabilities, type Capabilities } from '../api/client';
+import { ApiKeysCard } from '../components/ApiKeysCard';
 import { Badge, Btn, Card, Header, IconBtn, Row, Screen, Segmented, useStyles } from '../components/ui';
 import type { Navigate } from '../navigation';
 import { loadSettings } from '../settings';
@@ -36,8 +37,10 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
   const [caps, setCaps] = useState<Capabilities | null>(null);
   const apiUrl = loadSettings().apiUrl;
 
+  const refreshCaps = () => getCapabilities(apiUrl).then(setCaps);
   useEffect(() => {
-    getCapabilities(apiUrl).then(setCaps);
+    refreshCaps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiUrl]);
 
   const sizeIdx = Math.max(0, READING_SIZES.indexOf(size as (typeof READING_SIZES)[number]));
@@ -143,18 +146,21 @@ export default function SettingsScreen({ nav }: { nav: Navigate }) {
         </View>
       </Card>
 
-      {/* Sunucu */}
+      {/* Kendi API anahtarların (sunucusuz kullanım) */}
+      <ApiKeysCard onSaved={refreshCaps} />
+
+      {/* Durum: özellikler kendi anahtarınla ya da sunucuyla açık */}
       <Card>
         <Text style={s.h3} accessibilityRole="header">
-          Sunucu
+          Bağlantı
         </Text>
         <Row>
           <Badge
             icon={caps?.online ? 'cloud-done-outline' : 'cloud-offline-outline'}
-            label={!caps ? 'Kontrol ediliyor…' : caps.online ? 'Bağlı' : 'Ulaşılamıyor'}
-            tone={!caps ? 'muted' : caps.online ? 'success' : 'danger'}
+            label={!caps ? 'Kontrol ediliyor…' : caps.online ? 'Sunucu bağlı' : 'Sunucu yok'}
+            tone={!caps ? 'muted' : caps.online ? 'success' : caps.direct ? 'muted' : 'danger'}
           />
-          {caps?.online && (
+          {(caps?.online || caps?.direct) && (
             <>
               <Badge label={`Kelime anlamı ${caps.define ? 'açık' : 'kapalı'}`} tone={caps.define ? 'primary' : 'warning'} />
               <Badge label={`Google Vision ${caps.vision ? 'açık' : 'kapalı'}`} tone={caps.vision ? 'primary' : 'muted'} />

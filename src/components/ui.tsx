@@ -4,6 +4,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AwareScrollView } from './keyboard';
 import {
   Animated,
   Platform,
@@ -116,7 +117,7 @@ export function Screen(props: {
   return (
     // boşluk dış kapta: kaydırılan içerik durum çubuğunun altına girmez
     <View style={[s.screen, { paddingTop: insets.top }]}>
-      <ScrollView
+      <AwareScrollView
         ref={props.scrollRef as any}
         style={s.screen}
         contentContainerStyle={[s.content, { paddingTop: space.xl }, props.wide && { maxWidth: 1040 }]}
@@ -124,9 +125,9 @@ export function Screen(props: {
         scrollEventThrottle={32}
         onScroll={props.onScrollY ? (e) => props.onScrollY!(e.nativeEvent.contentOffset.y) : undefined}
       >
-        <FadeIn style={{ gap: space.lg }}>{props.children}</FadeIn>
+        <View style={{ gap: space.lg }}>{props.children}</View>
         {!!props.bottomInset && <View style={{ height: props.bottomInset }} />}
-      </ScrollView>
+      </AwareScrollView>
       {props.footer}
     </View>
   );

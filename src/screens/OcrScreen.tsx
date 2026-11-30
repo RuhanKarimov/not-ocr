@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
 import { DOC_TYPE_LABEL, ENGINE_LABEL, docTypeWarning, runOcr } from '../ocr';
@@ -16,6 +16,7 @@ import {
   ItemRow,
   Row,
   Screen,
+  Segmented,
   Toggle,
   useStyles,
 } from '../components/ui';
@@ -23,7 +24,9 @@ import { icon, makeStyles, radius, space, useTheme } from '../theme';
 import { useToast } from '../components/Toast';
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { useLibrary } from '../library/LibraryContext';
-import { addBook } from '../library/model';
+import { addBook, dayKey, dayTitle, ensureDaySection, isNotesBook } from '../library/model';
+import { dropFile, findPickerPhotos, keepFile, loadQueue, saveQueue } from '../ocr/queueStore';
+import { loadJSON, saveJSON } from '../utils/storage';
 import type { Navigate } from '../navigation';
 import { loadSettings, saveSettings } from '../settings';
 import { expandPdf } from '../ocr/pdf';
@@ -62,7 +65,15 @@ interface Item {
   fromPdfText?: boolean;
   /** true: metin kutusunda düzenleme; false/undefined: kelimeye dokunma (okuma) modu */
   editing?: boolean;
+  /** Sadece fotoğraf: metne çevrilmez */
+  photoOnly?: boolean;
+  /** Kaydedilecekler arasında mı (varsayılan evet) */
+  selected?: boolean;
 }
+
+/** Bölüm seçiminde "bugünün ders günü" (fotoğraf notu derslerinde; yoksa kayıtta açılır) */
+const TODAY = '__today__';
+const RECOVERED_KEY = 'notocr.recoveredPhotos';
 
 type NewImage = { uri: string; base64?: string; name: string; text?: string };
 
@@ -94,9 +105,21 @@ export default function OcrScreen(props: {
   const rerender = () => setTick((x) => x + 1);
   const items = itemsRef.current;
 
+  const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedRef = useRef(false);
   const updateItems = (fn: (prev: Item[]) => Item[]) => {
     itemsRef.current = fn(itemsRef.current);
     rerender();
+    // liste kalıcı: uygulama kapanıp açılınca / güncellenince kaybolmasın
+    if (!loadedRef.current) return;
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = setTimeout(() => {
+      saveQueue(
+        itemsRef.current.map(({ base64: _b, editing: _e, ...it }) =>
+          it.status === 'isleniyor' ? { ...it, status: 'bekliyor', progress: 0, stage: '' } : it
+        )
+      ).catch(() => undefined);
+    }, 300);
   };
   const patchItem = (id: string, patch: Partial<Item>) =>
     updateItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
@@ -104,7 +127,7 @@ export default function OcrScreen(props: {
   const [settings, setSettings] = useState<OcrSettings>(loadSettings);
 
   // Sunucuda hangi bulut özellikleri açık (adres değişince yeniden sorulur)
-  const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false, tts: false });
+  const [caps, setCaps] = useState<Capabilities>({ online: true, vision: false, define: false, tts: false, direct: false });
   useEffect(() => {
     let alive = true;
     resetCapabilities();
@@ -143,8 +166,47 @@ export default function OcrScreen(props: {
     }
   }, [props.target.bookId, props.target.sectionId]);
   const saveBook = lib.books.find((b) => b.id === saveBookId) ?? lib.books[0];
+  const saveIsNotes = isNotesBook(saveBook);
+  // fotoğraf notu derslerinde ders günleri (çıkarılmış notlar hariç) + "bugün"
+  const sectionChoices = saveIsNotes ? (saveBook?.sections ?? []).filter((x) => !x.notesOf) : (saveBook?.sections ?? []);
+  const todayExisting = saveIsNotes ? sectionChoices.find((x) => x.day === dayKey()) : undefined;
   const saveSection =
-    saveBook?.sections.find((s) => s.id === saveSectionId) ?? saveBook?.sections[0];
+    saveSectionId === TODAY
+      ? undefined
+      : (sectionChoices.find((s) => s.id === saveSectionId) ?? (saveIsNotes ? todayExisting : sectionChoices[0]));
+  const saveToToday = saveIsNotes && !saveSection;
+  const saveSectionTitle = saveToToday ? `Bugün (${dayTitle(dayKey())})` : (saveSection?.title ?? '');
+
+  // Sadece fotoğraf: ayar "Sadece fotoğraf" ya da hedef ders bir fotoğraf notu dersi
+  const photoMode = settings.saveMode === 'photo' || saveIsNotes;
+  const photoModeRef = useRef(photoMode);
+  photoModeRef.current = photoMode;
+  useEffect(() => {
+    // fotoğraf moduna geçilince sırada bekleyenler metne çevrilmez
+    if (photoMode && itemsRef.current.some((i) => i.status === 'bekliyor'))
+      updateItems((prev) => prev.map((i) => (i.status === 'bekliyor' ? { ...i, status: 'tamam', photoOnly: true, progress: 1 } : i)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photoMode]);
+
+  // Açılışta: kayıtlı listeyi geri yükle, seçicinin önbelleğinde kalmış (listede olmayan) fotoğrafları bul
+  const [lost, setLost] = useState<string[]>([]);
+  useEffect(() => {
+    (async () => {
+      const saved = (await loadQueue<Item>().catch(() => undefined)) ?? [];
+      if (saved.length) itemsRef.current = [...saved, ...itemsRef.current];
+      loadedRef.current = true;
+      rerender();
+      if (saved.some((i) => i.status === 'bekliyor')) processQueue();
+      const seen = new Set(loadJSON<{ uris: string[] }>(RECOVERED_KEY, { uris: [] }).uris);
+      setLost((await findPickerPhotos()).filter((u) => !seen.has(u)));
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const forgetLost = (uris: string[]) => {
+    const prev = loadJSON<{ uris: string[] }>(RECOVERED_KEY, { uris: [] }).uris;
+    saveJSON(RECOVERED_KEY, { uris: [...prev, ...uris] });
+    setLost((l) => l.filter((u) => !uris.includes(u)));
+  };
 
   const setSetting = <K extends keyof OcrSettings>(key: K, value: OcrSettings[K]) => {
     const next = { ...settingsRef.current, [key]: value };
@@ -170,7 +232,7 @@ export default function OcrScreen(props: {
     setBusy(true);
     try {
       for (;;) {
-        const next = itemsRef.current.find((i) => i.status === 'bekliyor');
+        const next = itemsRef.current.find((i) => i.status === 'bekliyor' && !i.photoOnly);
         if (!next) break;
         const s = settingsRef.current;
         const t0 = Date.now();
@@ -219,27 +281,33 @@ export default function OcrScreen(props: {
     }
   };
 
-  const addImages = (imgs: NewImage[]) => {
+  const addImages = async (imgs: NewImage[]) => {
     if (!imgs.length) return;
-    const newItems: Item[] = imgs.map((img) => {
+    const photo = photoModeRef.current;
+    const newItems: Item[] = [];
+    for (const img of imgs) {
       const hasText = img.text != null;
-      return {
-        id: newId(),
-        uri: img.uri,
+      const id = newId();
+      // telefonda kalıcı kopya: seçicinin önbelleği silinse / uygulama kapansa da kaybolmasın
+      const uri = img.uri ? await keepFile(img.uri, id).catch(() => img.uri) : img.uri;
+      newItems.push({
+        id,
+        uri,
         base64: img.base64,
         name: img.name,
-        status: hasText ? 'tamam' : 'bekliyor',
-        progress: hasText ? 1 : 0,
+        photoOnly: photo && !hasText ? true : undefined,
+        status: hasText || photo ? 'tamam' : 'bekliyor',
+        progress: hasText || photo ? 1 : 0,
         stage: '',
         rawText: img.text ?? '',
         text: hasText ? cleanText(img.text!, settingsRef.current.mergeLines) : '',
         edited: false,
         fromPdfText: hasText,
-      };
-    });
+      });
+    }
     updateItems((prev) => [...prev, ...newItems]);
     setMessage('');
-    processQueue();
+    if (!photo) processQueue();
   };
 
   // --- Web: dosyalar (görsel + PDF) ---
@@ -353,7 +421,7 @@ export default function OcrScreen(props: {
 
   // --- Liste işlemleri ---
   const rerun = (id: string) => {
-    patchItem(id, { status: 'bekliyor', progress: 0, edited: false, error: undefined });
+    patchItem(id, { status: 'bekliyor', progress: 0, edited: false, error: undefined, photoOnly: undefined });
     processQueue();
   };
   const rerunAll = () => {
@@ -376,13 +444,16 @@ export default function OcrScreen(props: {
   const removeItem = (id: string) => {
     const it = itemsRef.current.find((x) => x.id === id);
     if (it && IS_WEB && it.uri.startsWith('blob:')) URL.revokeObjectURL(it.uri);
+    if (it) dropFile(it.uri);
     updateItems((prev) => prev.filter((x) => x.id !== id));
   };
   const clearAll = () => {
     if (busyRef.current) {
       // işlenmekte olanı bırak, gerisini sil
+      itemsRef.current.filter((x) => x.status !== 'isleniyor').forEach((x) => dropFile(x.uri));
       updateItems((prev) => prev.filter((x) => x.status === 'isleniyor'));
     } else {
+      itemsRef.current.forEach((x) => dropFile(x.uri));
       updateItems(() => []);
     }
   };
@@ -409,30 +480,43 @@ export default function OcrScreen(props: {
   };
 
   const doneCount = items.filter((i) => i.status === 'tamam').length;
+  const toSave = items.filter((i) => i.status !== 'isleniyor' && i.selected !== false);
+  const unreadCount = photoMode ? 0 : toSave.filter((i) => i.status !== 'tamam').length;
 
   // --- Kütüphaneye kaydet: tamamlanan sayfalar listedeki sırayla seçili bölümün sonuna ---
   const saveToLibrary = async () => {
-    if (!saveBook || !saveSection || saving) return;
-    const done = itemsRef.current.filter((i) => i.status === 'tamam');
+    if (!saveBook || (!saveSection && !saveToToday) || saving) return;
+    const done = itemsRef.current.filter((i) => i.status !== 'isleniyor' && i.selected !== false);
     if (!done.length) return;
     setSaving(true);
     try {
+      let sectionId = saveSection?.id ?? '';
+      if (!sectionId)
+        updateLib((l) => {
+          const [next, id] = ensureDaySection(l, saveBook.id);
+          sectionId = id;
+          return next;
+        });
       await savePages(
         saveBook.id,
-        saveSection.id,
-        done.map((i) => ({
-          uri: i.uri || undefined,
-          text: i.text,
-          rawText: i.rawText,
-          sourceName: i.name,
-          engine: i.fromPdfText ? 'PDF metni' : i.engine ? ENGINE_LABEL[i.engine] : undefined,
-          confidence: i.confidence,
-        }))
+        sectionId,
+        done.map((i) => {
+          const asPhoto = photoMode || i.photoOnly || i.status !== 'tamam';
+          return {
+            uri: i.uri || undefined,
+            text: asPhoto ? '' : i.text,
+            rawText: asPhoto ? '' : i.rawText,
+            sourceName: i.name,
+            engine: asPhoto ? undefined : i.fromPdfText ? 'PDF metni' : i.engine ? ENGINE_LABEL[i.engine] : undefined,
+            confidence: asPhoto ? undefined : i.confidence,
+          };
+        })
       );
       const savedIds = new Set(done.map((i) => i.id));
       if (lookup && savedIds.has(lookup.itemId)) closeLookup();
+      done.forEach((i) => dropFile(i.uri)); // kütüphaneye kopyalandı
       updateItems((prev) => prev.filter((i) => !savedIds.has(i.id)));
-      toast(`${done.length} sayfa "${saveSection.title}" bölümüne kaydedildi`);
+      toast(`${done.length} ${photoMode ? 'fotoğraf' : 'sayfa'} "${saveSectionTitle}" bölümüne kaydedildi`);
       props.nav({ name: 'book', bookId: saveBook.id });
     } catch (e: any) {
       setMessage('Kaydedilemedi: ' + String(e?.message ?? e));
@@ -465,25 +549,85 @@ export default function OcrScreen(props: {
     <Screen footer={footer}>
       <Header
         title="Not ekle"
-        subtitle="Fotoğraf ya da PDF'i metne çevir, sonra bir dersin bölümüne kaydet."
+        subtitle="Fotoğrafları ekle, sonra bir derse kaydet."
       />
 
-      {/* Ekleme alanı */}
-      <Card tone="primary" style={os.dropZone}>
-        <View style={os.dropIcon}>
-          <Ionicons name="cloud-upload-outline" size={28} color={c.primary} />
-        </View>
-        <Text style={s.h3}>Fotoğraf ya da PDF ekle</Text>
-        <Text style={[s.muted, { textAlign: 'center' }]}>
-          {IS_WEB
-            ? 'Buraya sürükleyip bırak, Ctrl+V ile yapıştır ya da aşağıdan seç. Birden fazla dosya seçilebilir.'
-            : 'Galeriden seç ya da fotoğraf çek. Birden fazla fotoğraf seçilebilir.'}
+      {/* Kurtarma: seçicinin önbelleğinde kalmış, listede olmayan fotoğraflar */}
+      {lost.length > 0 && (
+        <Card tone="primary" style={{ gap: space.sm }}>
+          <Row wrap={false}>
+            <Ionicons name="refresh-circle-outline" size={icon.lg} color={c.primary} />
+            <Text style={[s.label, { flex: 1 }]}>Önceden eklenmiş {lost.length} fotoğraf bulundu</Text>
+          </Row>
+          <Text style={s.caption}>
+            Uygulama güncellenince listeden düşmüş olabilirler. Geri ekleyip istediklerini kaydet, gerisini listeden kaldır.
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+            {lost.slice(0, 20).map((u) => (
+              <Image key={u} source={{ uri: u }} style={os.lostThumb} resizeMode="cover" />
+            ))}
+          </ScrollView>
+          <Row>
+            <Btn
+              variant="primary"
+              icon="add-circle-outline"
+              label="Listeye geri ekle"
+              onPress={async () => {
+                const uris = lost;
+                const prevMode = photoModeRef.current;
+                photoModeRef.current = true; // geri eklenenler metne çevrilmez; istenirse tek tek "Metne çevir"
+                await addImages(uris.map((u, i) => ({ uri: u, name: `Kurtarılan fotoğraf ${i + 1}` })));
+                photoModeRef.current = prevMode;
+                forgetLost(uris);
+              }}
+            />
+            <Btn variant="ghost" label="Gösterme" onPress={() => forgetLost(lost)} />
+          </Row>
+        </Card>
+      )}
+
+      {/* Ekleme: önce nasıl saklanacağı, sonra iki düğme (telefonda büyük sürükle-bırak alanı yok) */}
+      <Card style={{ gap: space.md }}>
+        <Segmented<'text' | 'photo'>
+          value={photoMode ? 'photo' : 'text'}
+          onChange={(v) => {
+            setSetting('saveMode', v);
+            // metne çevirmek isteniyorsa kayıt hedefi fotoğraf notu dersinde kalmasın: ilk İngilizce derse geç
+            if (v === 'text' && saveIsNotes) {
+              const lang = lib.books.find((b) => !isNotesBook(b));
+              if (lang) {
+                setSaveBookId(lang.id);
+                setSaveSectionId(undefined);
+                toast(`Kayıt hedefi: "${lang.title}"`, 'info');
+              } else toast('Metne çevirmek için önce bir İngilizce metin dersi oluştur', 'info');
+            }
+          }}
+          options={[
+            { value: 'photo', label: 'Sadece fotoğraf' },
+            { value: 'text', label: 'Metne çevir' },
+          ]}
+        />
+        <Text style={s.caption}>
+          {saveIsNotes
+            ? `"${saveBook?.title}" fotoğraf notları dersi: metne çevrilmeden kaydedilir.`
+            : photoMode
+              ? 'Tahta, el yazısı, Türkçe ders notları: fotoğraf olduğu gibi saklanır.'
+              : 'İngilizce basılı notlar: yazı metne çevrilir, kelimeye dokununca anlamı çıkar.'}
         </Text>
-        <Row style={{ justifyContent: 'center' }}>
-          <Btn variant="primary" icon="images-outline" label="Fotoğraf seç" onPress={pickFromLibrary} />
-          <Btn icon="camera-outline" label="Fotoğraf çek" onPress={takePhoto} />
-          {IS_WEB && <Btn icon="document-outline" label="PDF seç" onPress={pickPdf} />}
+        <Row wrap={false}>
+          <View style={{ flex: 1 }}>
+            <Btn variant="primary" icon="images-outline" label="Galeri" onPress={pickFromLibrary} accessibilityLabel="Galeriden fotoğraf seç" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Btn icon="camera-outline" label="Kamera" onPress={takePhoto} accessibilityLabel="Kamerayla fotoğraf çek" />
+          </View>
         </Row>
+        {IS_WEB && (
+          <Row>
+            <Btn small variant="ghost" icon="document-outline" label="PDF seç" onPress={pickPdf} />
+            <Text style={[s.caption, { flex: 1 }]}>Sürükleyip bırakabilir ya da Ctrl+V ile yapıştırabilirsin.</Text>
+          </Row>
+        )}
       </Card>
 
       {!!message && (
@@ -493,7 +637,8 @@ export default function OcrScreen(props: {
         </Row>
       )}
 
-      {/* Ayarlar (kapalı başlar, özet görünür) */}
+      {/* Ayarlar (kapalı başlar, özet görünür) — sadece metne çevirmede anlamlı */}
+      {!photoMode && (
       <Card style={{ padding: 0, gap: 0 }}>
         <Pressable
           onPress={() => setShowSettings((x) => !x)}
@@ -510,8 +655,8 @@ export default function OcrScreen(props: {
             </Text>
           </View>
           <Badge
-            label={!caps.online ? 'Sunucu yok' : caps.define ? 'Sunucu bağlı' : 'Sunucu: anahtar yok'}
-            tone={!caps.online ? 'danger' : caps.define ? 'success' : 'warning'}
+            label={caps.direct ? 'Kendi anahtarın' : !caps.online ? 'Sunucu yok' : caps.define ? 'Sunucu bağlı' : 'Sunucu: anahtar yok'}
+            tone={caps.direct || (caps.online && caps.define) ? 'success' : !caps.online ? 'danger' : 'warning'}
           />
           <Ionicons name={showSettings ? 'chevron-up' : 'chevron-down'} size={icon.md} color={c.textMuted} />
         </Pressable>
@@ -577,8 +722,10 @@ export default function OcrScreen(props: {
               />
             </View>
 
-            <Text style={caps.online ? s.caption : s.warn}>
-              {caps.online
+            <Text style={caps.online || caps.direct ? s.caption : s.warn}>
+              {caps.direct
+                ? `Kendi API anahtarların kullanılıyor (Ayarlar) · Google Vision ${caps.vision ? 'açık' : 'kapalı'} · Kelime anlamı ${caps.define ? 'açık' : 'kapalı'}`
+                : caps.online
                 ? `Sunucu bağlı · Google Vision ${caps.vision ? 'açık' : 'kapalı (anahtar yok)'} · Kelime anlamı ${caps.define ? 'açık' : 'kapalı (anahtar yok)'}`
                 : `Sunucuya ulaşılamıyor (${apiBase(settings.apiUrl)}). Sadece Tesseract çalışır, kelime anlamı kapalı.`}
             </Text>
@@ -619,6 +766,7 @@ export default function OcrScreen(props: {
           </View>
         )}
       </Card>
+      )}
 
       {/* Kuyruk özeti */}
       {items.length > 0 && (
@@ -656,7 +804,11 @@ export default function OcrScreen(props: {
                 {it.name}
               </Text>
               <Row>
-                <Badge label={STATUS_LABEL[it.status]} tone={statusTone[it.status]} />
+                {it.photoOnly ? (
+                  <Badge icon="image-outline" label="Fotoğraf" tone="primary" />
+                ) : (
+                  <Badge label={STATUS_LABEL[it.status]} tone={statusTone[it.status]} />
+                )}
                 {it.status === 'tamam' && (
                   <Text style={s.caption}>
                     {it.fromPdfText ? 'PDF metni' : it.engine ? ENGINE_LABEL[it.engine] : ''}
@@ -668,6 +820,14 @@ export default function OcrScreen(props: {
               </Row>
             </View>
             <View style={os.itemActions}>
+              {it.status !== 'isleniyor' && (
+                <IconBtn
+                  icon={it.selected !== false ? 'checkbox' : 'square-outline'}
+                  label={it.selected !== false ? 'Kaydedilecekler arasından çıkar' : 'Kaydedilecekler arasına al'}
+                  tone={it.selected !== false ? 'primary' : 'default'}
+                  onPress={() => patchItem(it.id, { selected: it.selected === false })}
+                />
+              )}
               {it.status === 'tamam' && !!it.text && (
                 <IconBtn
                   icon={it.editing ? 'reader-outline' : 'create-outline'}
@@ -678,9 +838,9 @@ export default function OcrScreen(props: {
                   }}
                 />
               )}
-              {it.status === 'tamam' && <IconBtn icon="copy-outline" label="Metni kopyala" onPress={() => copy(it.text)} />}
+              {it.status === 'tamam' && !!it.text && <IconBtn icon="copy-outline" label="Metni kopyala" onPress={() => copy(it.text)} />}
               {it.status !== 'isleniyor' && !it.fromPdfText && (
-                <IconBtn icon="refresh" label="Yeniden işle" onPress={() => rerun(it.id)} />
+                <IconBtn icon={it.photoOnly ? 'text-outline' : 'refresh'} label={it.photoOnly ? 'Metne çevir' : 'Yeniden işle'} onPress={() => rerun(it.id)} />
               )}
               {it.status !== 'isleniyor' && (
                 <IconBtn icon="trash-outline" tone="danger" label="Listeden kaldır" onPress={() => removeItem(it.id)} />
@@ -699,7 +859,7 @@ export default function OcrScreen(props: {
               </Text>
             </View>
           )}
-          {!it.fromPdfText && (
+          {!it.fromPdfText && !it.photoOnly && (
             <Row>
               <Text style={s.caption}>Belge türü:</Text>
               {DOC_TYPES.map((d) => (
@@ -720,6 +880,7 @@ export default function OcrScreen(props: {
           {it.status === 'hata' && <Text style={s.error}>{it.error}</Text>}
 
           {it.status === 'tamam' &&
+            !it.photoOnly &&
             (it.text ? (
               it.editing ? (
                 <TextInput
@@ -744,8 +905,8 @@ export default function OcrScreen(props: {
         </Card>
       ))}
 
-      {/* Derse kaydet */}
-      {doneCount > 0 && (
+      {/* Derse kaydet: seçili her fotoğraf (metne çevrilmemiş olanlar fotoğraf olarak) */}
+      {toSave.length > 0 && (
         <Card tone="primary">
           <Row>
             <Ionicons name="library-outline" size={icon.lg} color={c.primary} />
@@ -785,7 +946,7 @@ export default function OcrScreen(props: {
                   <Chip
                     key={b.id}
                     small
-                    icon="book-outline"
+                    icon={isNotesBook(b) ? 'camera-outline' : 'book-outline'}
                     label={b.title}
                     active={b.id === saveBook?.id}
                     onPress={() => {
@@ -795,27 +956,35 @@ export default function OcrScreen(props: {
                   />
                 ))}
               </Row>
-              <Text style={s.label}>Bölüm</Text>
+              <Text style={s.label}>{saveIsNotes ? 'Ders günü' : 'Bölüm'}</Text>
               <Row>
-                {saveBook?.sections.map((sec, i) => (
+                {saveIsNotes && !todayExisting && (
+                  <Chip small icon="today-outline" label={`Bugün (${dayTitle(dayKey())})`} active={saveToToday} onPress={() => setSaveSectionId(TODAY)} />
+                )}
+                {(saveIsNotes ? [...sectionChoices].reverse() : sectionChoices).map((sec, i) => (
                   <Chip
                     key={sec.id}
                     small
-                    label={`${i + 1}. ${sec.title}`}
+                    label={saveIsNotes ? sec.title : `${i + 1}. ${sec.title}`}
                     active={sec.id === saveSection?.id}
                     onPress={() => setSaveSectionId(sec.id)}
                   />
                 ))}
               </Row>
-              <Text style={s.caption}>Yeni bölümü dersin içindekiler ekranından ekleyebilirsin.</Text>
+              {!saveIsNotes && <Text style={s.caption}>Yeni bölümü dersin içindekiler ekranından ekleyebilirsin.</Text>}
               <Btn
                 variant="primary"
                 icon="save-outline"
-                disabled={saving || busy}
-                label={saving ? 'Kaydediliyor…' : `${doneCount} sayfayı "${saveSection?.title}" bölümüne kaydet`}
+                disabled={saving || (!saveSection && !saveToToday)}
+                label={saving ? 'Kaydediliyor…' : `${toSave.length} ${photoMode ? 'fotoğrafı' : 'sayfayı'} "${saveSectionTitle}" bölümüne kaydet`}
                 onPress={saveToLibrary}
               />
-              {busy && <Text style={s.caption}>Tüm dosyalar bitince kaydedebilirsin.</Text>}
+              {unreadCount > 0 && (
+                <Text style={s.caption}>{unreadCount} tanesi henüz metne çevrilmedi; onlar fotoğraf olarak kaydedilir.</Text>
+              )}
+              {toSave.length < items.length && (
+                <Text style={s.caption}>İşaretini kaldırdığın {items.length - toSave.length} öğe listede kalır.</Text>
+              )}
             </>
           )}
         </Card>
@@ -851,6 +1020,7 @@ export default function OcrScreen(props: {
 }
 
 const useLocal = makeStyles((c) => ({
+  lostThumb: { width: 72, height: 96, borderRadius: radius.sm, backgroundColor: c.cardAlt },
   dropZone: {
     alignItems: 'center',
     paddingVertical: space.xl,

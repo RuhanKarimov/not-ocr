@@ -22,6 +22,8 @@ export interface OcrSettings {
   mergeLines: boolean;
   /** Backend adresi; boşsa EXPO_PUBLIC_API_URL / http://localhost:8787. API anahtarları sunucuda. */
   apiUrl: string;
+  /** text: fotoğraf metne çevrilir (OCR). photo: sadece fotoğraf olarak saklanır, metne çevrilmez. */
+  saveMode: 'text' | 'photo';
 }
 
 export const DEFAULT_SETTINGS: OcrSettings = {
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: OcrSettings = {
   binarize: false,
   mergeLines: true,
   apiUrl: '',
+  saveMode: 'text',
 };
 
 export interface OcrImage {

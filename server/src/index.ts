@@ -4,12 +4,15 @@
 //   POST /api/define  {word, sentence, known?}   -> {lemma, part_of_speech, definition, example, same_as}
 //                     known: sözlükte kayıtlı anlamlar; same_as hangisiyle aynı (1..n) ya da 0 (yeni)
 //   POST /api/script  {text, known?}              -> {segments: [{speaker, gender, text}]}  (Claude Haiku)
+//   POST /api/notes   {images[], course, day, quality} -> {title, sections[{heading, body}]} (ders fotoğraflarından not)
 //   POST /api/tts     {text, voice}               -> {audio: base64 WAV, mime}             (Deepgram ya da Gemini)
 // Genel amaçlı proxy DEĞİL: sadece bu sabit işlemleri yapar, girdileri sınırlar.
-import { defineWord } from './define';
-import { HttpError } from './http';
-import { VOICES, splitScript, synthesize } from './speech';
-import { recognizeGoogle, type LangCode } from './vision';
+// İşin kendisi shared/ içinde: uygulama, kullanıcı kendi anahtarını girerse aynı kodu doğrudan çalıştırır
+import { defineWord } from '../../shared/define';
+import { HttpError } from '../../shared/errors';
+import { VOICES, splitScript, synthesize } from '../../shared/speech';
+import { recognizeGoogle, type LangCode } from '../../shared/vision';
+import { MAX_NOTE_PHOTOS, lectureNotes, type NotesQuality } from '../../shared/notes';
 
 export interface Env {
   ALLOWED_ORIGINS: string;
@@ -119,6 +122,17 @@ async function handle(req: Request, env: Env, path: string): Promise<unknown> {
     const voice = str(body.voice, 'voice', 20);
     if (!(VOICES as readonly string[]).includes(voice)) throw new HttpError(400, 'Bilinmeyen ses.');
     return synthesize(text, voice, { deepgram: env.DEEPGRAM_API_KEY, gemini: env.GEMINI_API_KEY });
+  }
+
+  if (path === '/api/notes') {
+    if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'Ders notu sunucuda yapılandırılmamış.');
+    const body = await readJson(req, (MAX_NOTE_PHOTOS + 1) * 1_500_000);
+    const images: string[] = Array.isArray(body.images)
+      ? body.images.filter((x: unknown): x is string => typeof x === 'string' && x.length < 1_500_000).slice(0, MAX_NOTE_PHOTOS)
+      : [];
+    if (!images.length) throw new HttpError(400, 'Fotoğraf yok.');
+    const quality: NotesQuality = body.quality === 'cheap' ? 'cheap' : 'best';
+    return lectureNotes(images, str(body.course, 'course', 120), str(body.day, 'day', 120), env.ANTHROPIC_API_KEY, quality);
   }
 
   if (path === '/api/vision') {

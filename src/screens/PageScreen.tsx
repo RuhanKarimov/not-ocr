@@ -1,7 +1,9 @@
 // Sayfa okuma: kitap gibi önceki/sonraki, kelimeye dokununca anlam, asıl fotoğraf, metni düzenleme.
 // Web: ← → sayfa çevirir, Esc anlam kartını kapatır. Yazı boyutu A−/A+ ile ayarlanır ve hatırlanır.
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, Image, Platform, Text, TextInput, View } from 'react-native';
+import { Animated, BackHandler, Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { PhotoViewer } from '../components/PhotoViewer';
+import Reanimated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ListenPanel } from '../components/ListenPanel';
 import { TappableText, WordPanel } from '../components/TappableText';
@@ -11,7 +13,8 @@ import { Btn, Card, EmptyState, Header, IconBtn, Row, Screen, useStyles } from '
 import { useWordLookup } from '../dictionary/useWordLookup';
 import { imageUri } from '../library/db';
 import { useLibrary } from '../library/LibraryContext';
-import { bookPageOrder, locatePage, updatePage } from '../library/model';
+import { bookPageOrder, deletePage, isNotesBook, isPhotoPage, locatePage, updatePage } from '../library/model';
+import { confirmAsync } from '../utils/confirm';
 import type { Navigate } from '../navigation';
 import { MAX_WIDTH, coverColors, ff, font, makeStyles, motion, radius, shadow, space, useNarrow, useReducedMotion, useTheme } from '../theme';
 import { READING_SIZES, loadReading, rememberPage, saveReadingSize } from '../utils/lastRead';
@@ -28,7 +31,13 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [showImage, setShowImage] = useState(false);
+  const [viewer, setViewer] = useState<string | null>(null);
   const [img, setImg] = useState<string | undefined>();
+  // fotoğrafın gerçek en/boy oranı (tahta fotoğrafları yatay da olabilir)
+  const [photoAspect, setPhotoAspect] = useState(0.75);
+  useEffect(() => {
+    if (img) Image.getSize(img, (w, h) => h && setPhotoAspect(w / h), () => undefined);
+  }, [img]);
   const [size, setSize] = useState(() => loadReading().size);
   const { lookup, lookupWord, closeLookup } = useWordLookup();
   const listen = useListen(pageId);
@@ -77,6 +86,8 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   const prev = order[idx - 1];
   const next = order[idx + 1];
   const go = (id?: string) => id && nav({ name: 'page', pageId: id });
+  const prevIdx = useRef(idx);
+  const turnDir = useRef<'next' | 'prev'>('next');
 
   // Web klavye kısayolları (metin düzenlerken çalışmaz)
   const keys = useRef({ prev, next, editing, lookup: !!lookup });
@@ -135,6 +146,23 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
   }
 
   const secNo = loc.book.sections.indexOf(loc.section) + 1;
+  // sayfa çevirme yönü: sonraki sayfa sağdan, önceki soldan gelir
+  if (prevIdx.current !== idx) {
+    turnDir.current = idx >= prevIdx.current ? 'next' : 'prev';
+    prevIdx.current = idx;
+  }
+  const turnIn = (turnDir.current === 'next' ? FadeInRight : FadeInLeft).duration(220);
+  // fotoğraf notları (Türkçe dersler): fotoğraf hep görünür, İngilizce sözlük ve seslendirme yok
+  const notesBook = isNotesBook(loc.book);
+  // metinsiz fotoğraf sayfası: her ders türünde fotoğraf doğrudan görünür
+  const photoPage = isPhotoPage(page);
+  const imageVisible = (showImage || photoPage) && !!img;
+  const removePage = async () => {
+    if (!(await confirmAsync(photoPage ? 'Bu fotoğraf kalıcı olarak silinsin mi?' : 'Bu sayfa kalıcı olarak silinsin mi?'))) return;
+    const target = next ?? prev;
+    update((l) => deletePage(l, pageId));
+    nav(target ? { name: 'page', pageId: target } : { name: 'book', bookId: loc.book.id });
+  };
   const [coverFrom] = coverColors(loc.book.id + loc.book.title);
   const sizeIdx = READING_SIZES.indexOf(size as (typeof READING_SIZES)[number]);
   const changeSize = (d: -1 | 1) => {
@@ -198,7 +226,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
     <Screen footer={footer} scrollRef={scrollRef} onScrollY={(y) => (scrollY.current = y)}>
       <Header
         back={{ label: loc.book.title, onPress: () => nav({ name: 'book', bookId: loc.book.id }) }}
-        eyebrow={`${secNo}. bölüm · sayfa ${idx + 1}`}
+        eyebrow={notesBook ? `${page.aiNote ? 'Ders notu' : 'Fotoğraf'} · ${idx + 1} / ${order.length}` : `${secNo}. bölüm · sayfa ${idx + 1}`}
         title={loc.section.title}
       />
 
@@ -213,7 +241,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
             <Btn
               small
               icon="create-outline"
-              label="Düzenle"
+              label={photoPage ? 'Not ekle' : 'Düzenle'}
               onPress={() => {
                 closeLookup();
                 setDraft(page.text);
@@ -221,7 +249,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
               }}
             />
           )}
-          {!editing && !!page.text && (
+          {!editing && !!page.text && !notesBook && (
             <Btn
               small
               variant={listenOpen ? 'primary' : 'secondary'}
@@ -234,7 +262,7 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
               }}
             />
           )}
-          {!!page.imageId && (
+          {!!page.imageId && !photoPage && (
             <Btn
               small
               icon={showImage ? 'eye-off-outline' : 'image-outline'}
@@ -242,8 +270,9 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
               onPress={() => setShowImage((x) => !x)}
             />
           )}
+          {(notesBook || photoPage) && !editing && <IconBtn icon="trash-outline" tone="danger" label={photoPage ? 'Fotoğrafı sil' : 'Sayfayı sil'} onPress={removePage} />}
         </Row>
-        {!editing && (
+        {!editing && !!page.text && (
           <View style={ps.sizeCtl}>
             <IconBtn icon="remove" label="Yazıyı küçült" disabled={sizeIdx === 0} onPress={() => changeSize(-1)} />
             <Text style={ps.sizeLabel} accessibilityLabel={`Yazı boyutu ${size}`}>
@@ -254,19 +283,33 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
         )}
       </Row>
 
-      {showImage && !!img && (
-        <Card style={{ padding: space.sm }}>
-          <Image
-            source={{ uri: img }}
-            style={{ width: '100%', aspectRatio: 0.75, borderRadius: radius.md }}
-            resizeMode="contain"
-            accessibilityLabel="Sayfanın asıl fotoğrafı"
-          />
+      <Reanimated.View key={pageId} entering={turnIn} style={{ gap: space.lg }}>
+      {imageVisible && (
+        <Card style={{ padding: space.sm, gap: space.xs }}>
+          <Pressable onPress={() => setViewer(img!)} accessibilityRole="imagebutton" accessibilityLabel="Fotoğrafı tam ekran aç ve yakınlaştır">
+            <Image
+              source={{ uri: img }}
+              style={{ width: '100%', aspectRatio: photoAspect, borderRadius: radius.md }}
+              resizeMode="contain"
+            />
+          </Pressable>
+          <Text style={[s.caption, { textAlign: 'center' }]}>Yakınlaştırmak için fotoğrafa dokun</Text>
         </Card>
       )}
+      <PhotoViewer uri={viewer} onClose={() => setViewer(null)} />
 
       {editing ? (
         <TextInput style={s.textArea} multiline value={draft} onChangeText={setDraft} accessibilityLabel="Sayfa metni" autoFocus />
+      ) : page.text && notesBook ? (
+        // Türkçe ders notu: düz, seçilebilir metin; ilk satır başlık
+        <Card style={[ps.paper, narrow && { paddingHorizontal: space.lg, paddingVertical: space.lg }]} elevation={2}>
+          <Text selectable style={[ps.noteHead, { fontSize: size + 4, lineHeight: (size + 4) * 1.35 }]}>
+            {page.text.split('\n')[0]}
+          </Text>
+          <Text selectable style={[ps.noteBody, { fontSize: size, lineHeight: size * 1.6 }]}>
+            {page.text.split('\n').slice(1).join('\n').trim()}
+          </Text>
+        </Card>
       ) : page.text ? (
         <Card style={[ps.paper, narrow && { paddingHorizontal: space.lg, paddingVertical: space.lg }]} elevation={2}>
           <TappableText
@@ -277,18 +320,20 @@ export default function PageScreen({ pageId, nav }: { pageId: string; nav: Navig
             onWord={onWord}
           />
         </Card>
-      ) : (
+      ) : photoPage ? null : (
         <EmptyState icon="document-outline" title="Bu sayfada metin yok" text="Düzenle ile metin ekleyebilirsin." />
       )}
 
-      {!editing && !!page.text && (
+      </Reanimated.View>
+
+      {!editing && !!page.text && !notesBook && (
         <Text style={[s.caption, { textAlign: 'center' }]}>
           Anlamını görmek için bir kelimeye dokun · Noktalı çizgili kelimeler sözlüğünde
           {Platform.OS === 'web' ? ' · ← → sayfa çevirir' : ''}
         </Text>
       )}
       <Text style={[s.caption, { textAlign: 'center' }]}>
-        {page.sourceName}
+        {page.aiNote ? `${page.aiNote.photos} fotoğraftan · ${page.aiNote.model.includes('opus') ? 'Claude Opus' : 'Claude Haiku'}` : page.sourceName}
         {page.engine ? ` · ${page.engine}` : ''}
         {page.confidence != null ? ` · OCR güveni %${Math.round(page.confidence)}` : ''}
       </Text>
@@ -330,5 +375,7 @@ const useLocal = makeStyles((c) => ({
     borderColor: c.border,
     borderRadius: radius.md,
   },
+  noteHead: { fontFamily: ff.readSemi, color: c.text, marginBottom: space.md },
+  noteBody: { fontFamily: ff.read, color: c.text },
   sizeLabel: { fontSize: font.body, fontFamily: ff.readSemi, color: c.text, paddingHorizontal: 2 },
 }));

@@ -56,16 +56,8 @@ export async function imageUri(id: string): Promise<string | undefined> {
 /** Saklanabilir görsel: uzun kenar en fazla 2000 px, JPEG; geçici dosya uri'si döner */
 export async function toStoredImage(uri: string): Promise<string | undefined> {
   if (!uri) return undefined;
-  const ctx = ImageManipulator.manipulate(uri);
-  const ref = await ctx.renderAsync();
-  const long = Math.max(ref.width, ref.height);
-  let out = ref;
-  if (long > 2000) {
-    const scale = 2000 / long;
-    out = await ImageManipulator.manipulate(uri)
-      .resize({ width: Math.round(ref.width * scale), height: Math.round(ref.height * scale) })
-      .renderAsync();
-  }
+  // Büyük kamera fotoğrafları (50 MP vb.) tam boyutta açılırsa bellek yetmez: baştan küçültülerek açılır
+  const out = await ImageManipulator.manipulate(uri, { maxWidth: 2000, maxHeight: 2000 }).renderAsync();
   const saved = await out.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
   return saved.uri;
 }

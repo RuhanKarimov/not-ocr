@@ -1,6 +1,8 @@
 // Backend (server/, Cloudflare Worker) istemcisi. API anahtarları sunucuda durur, burada yok.
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { directCall } from './direct';
+import { hasAnyKey, loadKeys } from './keys';
 
 /**
  * Geliştirmede telefondan bilgisayardaki sunucuya ulaşmak için: Expo'nun bağlandığı bilgisayar
@@ -25,11 +27,16 @@ export interface Capabilities {
   vision: boolean;
   /** Anthropic anahtarı sunucuda tanımlı (kelime anlamı) */
   define: boolean;
-  /** Seslendirme (Anthropic + Gemini anahtarları) */
+  /** Seslendirme (Claude + Deepgram) */
   tts: boolean;
+  /** Kullanıcı kendi anahtarlarını girmiş (o işlemler sunucusuz çalışır) */
+  direct: boolean;
 }
 
 export async function apiPost<T>(url: string | undefined, path: string, body: unknown): Promise<T> {
+  // kendi anahtarın varsa sunucuya hiç gitme (hata nesnesi aynı biçimde: message, status, retryAfter)
+  const run = directCall(path, body, await loadKeys());
+  if (run) return (await run()) as T;
   let res: Response;
   try {
     res = await fetch(apiBase(url) + path, {
@@ -55,9 +62,20 @@ export async function apiPost<T>(url: string | undefined, path: string, body: un
 }
 
 // Yetenekler adres başına önbellekte; sunucuya ulaşılamazsa 15 sn sonra tekrar denenir
-const capsCache = new Map<string, { at: number; p: Promise<Capabilities> }>();
+const capsCache = new Map<string, { at: number; p: Promise<Omit<Capabilities, 'direct'>> }>();
 
-export function getCapabilities(url?: string): Promise<Capabilities> {
+export async function getCapabilities(url?: string): Promise<Capabilities> {
+  const [server, keys] = await Promise.all([serverCapabilities(url), loadKeys()]);
+  return {
+    online: server.online,
+    vision: server.vision || !!keys.vision,
+    define: server.define || !!keys.anthropic,
+    tts: server.tts || (!!(keys.anthropic || server.define) && !!keys.deepgram),
+    direct: hasAnyKey(keys),
+  };
+}
+
+function serverCapabilities(url?: string): Promise<Omit<Capabilities, 'direct'>> {
   const base = apiBase(url);
   const hit = capsCache.get(base);
   if (hit && Date.now() - hit.at < 15000) return hit.p;
